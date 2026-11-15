@@ -1,8 +1,10 @@
 #include "app.h"
+
 #include "config.h"
 #include "log.h"
 #include "rng.h"
 #include "simulation.h"
+#include "tile_types.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -54,8 +56,8 @@ void app_shutdown(App *app)
 
 void app_frame(App *app, const GameInput *input, float frame_time)
 {
-    Direction  direction;
-    MoveResult move;
+    Direction direction;
+    MoveResult move = {0};
 
     if (!app || !input) return;
 
@@ -82,11 +84,9 @@ void app_frame(App *app, const GameInput *input, float frame_time)
 
     if (frame_time < 0.0f) frame_time = 0.0f;
     if (frame_time > MAX_FRAME_TIME) frame_time = MAX_FRAME_TIME;
-
     animation_update(&app->animation, frame_time);
 
-    /* The simulation accepts discrete moves immediately. The application
-       serializes input while the visual transition is in progress. */
+    /* Simulation moves immediately; the app serializes visual transitions. */
     if (app->animation.active) return;
 
     if (app->sim.match_over) {
@@ -99,11 +99,28 @@ void app_frame(App *app, const GameInput *input, float frame_time)
     direction = input_direction(input);
     if (direction == DIR_NONE) return;
 
-    if (sim_move(&app->sim, direction, &move, &app->events)) {
+    if (!sim_move(&app->sim, direction, &move, &app->events)) {
+        return;
+    }
+
+    if (move.kind == MOVE_KIND_UNLOCKED) {
+        (void)snprintf(app->status, sizeof(app->status),
+                       "Tile %u thawed; move it again", (unsigned)move.tile_value);
+        LOG_SIMULATION("tile=%u type=%s unlocked",
+                       (unsigned)move.tile_value,
+                       tile_type_name(app->sim.tile_type[move.tile_value]));
+        return;
+    }
+
+    if (move.kind == MOVE_KIND_SLID) {
         animation_start(&app->animation, &move, TILE_ANIMATION_DURATION);
-        (void)snprintf(app->status, sizeof(app->status), "Moved tile %u", move.tile_value);
-        LOG_SIMULATION("tile=%u from=%u to=%u moves=%u",
-                       move.tile_value, move.from_index, move.to_index,
+        (void)snprintf(app->status, sizeof(app->status), "Moved tile %u",
+                       (unsigned)move.tile_value);
+        LOG_SIMULATION("tile=%u type=%s from=%u to=%u moves=%u",
+                       (unsigned)move.tile_value,
+                       tile_type_name(app->sim.tile_type[move.tile_value]),
+                       (unsigned)move.from_index,
+                       (unsigned)move.to_index,
                        app->sim.move_count);
     }
 }

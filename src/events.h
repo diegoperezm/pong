@@ -14,6 +14,7 @@ typedef enum {
     EVT_NONE = 0,
     EVT_MATCH_STARTED,
     EVT_TILE_SLID,
+    EVT_TILE_UNLOCKED,
     EVT_MATCH_ENDED
 } EventType;
 
