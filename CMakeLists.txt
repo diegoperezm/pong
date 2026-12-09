@@ -13,6 +13,20 @@ add_subdirectory(third_party/raylib)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+
+find_program(CTAGS_EXECUTABLE ctags REQUIRED)
+
+add_custom_target(tags
+    COMMAND ${CTAGS_EXECUTABLE}
+        -R
+        --languages=C
+        -f ${CMAKE_SOURCE_DIR}/tags
+        ${CMAKE_SOURCE_DIR}
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    COMMENT "Generating Ctags index"
+)
+
+
 add_executable(15_puzzle_physics
    src/main.c
    src/animation.c
@@ -32,5 +46,8 @@ target_include_directories(
 target_link_libraries(15_puzzle_physics PRIVATE raylib)
 
 #  src/app.c src/simulation.c src/render.c src/events.c src/input.c src/input_source.c src/rng.c src/log.c src/debug.c
+
+# cmake -S . -B build
+# cmake --build build --target tags
 
 

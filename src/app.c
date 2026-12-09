@@ -129,9 +129,10 @@ AppView app_view(const App *app)
 {
     AppView view = {0};
     if (!app) return view;
-    view.mode = app->mode;
-    view.sim = &app->sim;
+
+    view.mode      = app->mode;
+    view.sim       = &app->sim;
     view.animation = &app->animation;
-    view.status = app->status;
+    view.status    = app->status;
     return view;
 }

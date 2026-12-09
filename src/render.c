@@ -100,24 +100,24 @@ static void draw_tile(const SimulationState *sim, uint8_t value,
 
 static void draw_board(const AppView *view)
 {
-    const SimulationState *sim = view->sim;
-    const TileAnimation *animation = view->animation;
-    int i;
+    const SimulationState *sim       = view->sim;
+    const TileAnimation   *animation = view->animation;
 
     DrawRectangle(BOARD_OFFSET_X - 14, BOARD_OFFSET_Y - 14,
                   BOARD_PIXEL_SIZE + 28, BOARD_PIXEL_SIZE + 28, COLOR_PANEL);
+
     DrawRectangleLines(BOARD_OFFSET_X - 14, BOARD_OFFSET_Y - 14,
                        BOARD_PIXEL_SIZE + 28, BOARD_PIXEL_SIZE + 28, GRAY);
 
-    for (i = 0; i < TOTAL_TILES; ++i) {
+    for (int i = 0; i < TOTAL_TILES; ++i) {
         int row = i / BOARD_SIZE;
         int col = i % BOARD_SIZE;
-        int x = BOARD_OFFSET_X + col * (TILE_SIZE + TILE_GAP);
-        int y = BOARD_OFFSET_Y + row * (TILE_SIZE + TILE_GAP);
+        int x   = BOARD_OFFSET_X + col * (TILE_SIZE + TILE_GAP);
+        int y   = BOARD_OFFSET_Y + row * (TILE_SIZE + TILE_GAP);
         DrawRectangle(x, y, TILE_SIZE, TILE_SIZE, Fade(BLACK, 0.35f));
     }
 
-    for (i = 0; i < TOTAL_TILES; ++i) {
+    for (int i = 0; i < TOTAL_TILES; ++i) {
         uint8_t value = sim->board[i];
         if (value == 0u) continue;
         if (animation && animation->active && value == animation->tile_value) continue;
@@ -125,11 +125,11 @@ static void draw_board(const AppView *view)
     }
 
     if (animation && animation->active) {
-        float t = animation_progress(animation);
+        float t        = animation_progress(animation);
         float from_row = (float)(animation->from_index / BOARD_SIZE);
         float from_col = (float)(animation->from_index % BOARD_SIZE);
-        float to_row = (float)(animation->to_index / BOARD_SIZE);
-        float to_col = (float)(animation->to_index % BOARD_SIZE);
+        float to_row   = (float)(animation->to_index   / BOARD_SIZE);
+        float to_col   = (float)(animation->to_index   % BOARD_SIZE);
         draw_tile(sim, animation->tile_value,
                   lerp(from_row, to_row, t),
                   lerp(from_col, to_col, t));
