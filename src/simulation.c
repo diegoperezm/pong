@@ -118,7 +118,7 @@ static bool source_can_slide(const SimulationState *state, Direction direction,
                              uint8_t source_index)
 {
     SimulationState probe;
-    uint8_t tile_value;
+    uint8_t         tile_value;
 
     if (!state || source_index >= TOTAL_TILES) {
         return false;
@@ -166,7 +166,7 @@ static bool apply_swap(SimulationState *state, uint8_t source_index,
     }
 
     destination_index = state->empty_index;
-    tile_value = state->board[source_index];
+    tile_value        = state->board[source_index];
 
     if (tile_value == 0u || tile_value >= TOTAL_TILES) {
         return false;
@@ -179,10 +179,10 @@ static bool apply_swap(SimulationState *state, uint8_t source_index,
     state->empty_index = source_index;
 
     if (result) {
-        result->kind = MOVE_KIND_SLID;
+        result->kind       = MOVE_KIND_SLID;
         result->tile_value = tile_value;
         result->from_index = source_index;
-        result->to_index = destination_index;
+        result->to_index   = destination_index;
     }
 
     return true;
@@ -198,8 +198,8 @@ static bool swap_is_reversible(const SimulationState *state, Direction direction
                                uint8_t source_index)
 {
     SimulationState probe;
-    uint8_t destination_index;
-    uint8_t reverse_source;
+    uint8_t         destination_index;
+    uint8_t         reverse_source;
 
     if (!state) {
         return false;
@@ -282,10 +282,10 @@ bool sim_move(SimulationState *state, Direction direction, MoveResult *result,
 
         state->tile_flags[tile_value] |= TILE_FLAG_UNLOCKED;
 
-        move.kind = MOVE_KIND_UNLOCKED;
+        move.kind       = MOVE_KIND_UNLOCKED;
         move.tile_value = tile_value;
         move.from_index = source_index;
-        move.to_index = source_index;
+        move.to_index   = source_index;
 
         if (result) {
             *result = move;
@@ -305,7 +305,7 @@ bool sim_move(SimulationState *state, Direction direction, MoveResult *result,
     }
 
     state->move_count++;
-    state->is_solved = sim_check_solved(state);
+    state->is_solved  = sim_check_solved(state);
     state->match_over = state->is_solved;
 
     if (result) {
