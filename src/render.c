@@ -36,43 +36,11 @@ static void draw_title(void)
     draw_centered("ICE: unlock first     MAGNET: move along a row or column",
                   374, 15, LIGHTGRAY);
 }
-
-static void tile_colors(const SimulationState *sim, uint8_t value,
-                        Color *fill, Color *edge, Color *text, const char **tag)
-{
-    TileType type = sim->tile_type[value];
-    bool unlocked = (sim->tile_flags[value] & TILE_FLAG_UNLOCKED) != 0u;
-
-    *tag = NULL;
-
-    switch (type) {
-        case TILE_FROZEN:
-            *fill = unlocked
-                ? (Color){ 150, 197, 220, 255 }
-                : (Color){ 83, 151, 190, 255 };
-            *edge = (Color){ 190, 229, 247, 255 };
-            *text = (Color){ 18, 39, 54, 255 };
-            *tag = unlocked ? "THAWED" : "ICE";
-            break;
-
-        case TILE_MAGNETIC:
-            *fill = (Color){ 137, 104, 181, 255 };
-            *edge = (Color){ 203, 175, 239, 255 };
-            *text = (Color){ 255, 255, 255, 255 };
-            *tag = "MAGNET";
-            break;
-
-        case TILE_NORMAL:
-        default:
-            *fill = (Color){ 225, 229, 235, 255 };
-            *edge = (Color){ 150, 160, 175, 255 };
-            *text = COLOR_PANEL;
-            break;
-    }
-}
-
-static void draw_tile(const SimulationState *sim, uint8_t value,
-                      float row, float col)
+static void draw_tile(const SimulationState *sim, 
+                      uint8_t value,
+                      float row, 
+                      float col,
+                      const GameAssets *assets)
 {
     int x = BOARD_OFFSET_X + (int)(col * (float)(TILE_SIZE + TILE_GAP));
     int y = BOARD_OFFSET_Y + (int)(row * (float)(TILE_SIZE + TILE_GAP));
@@ -84,7 +52,6 @@ static void draw_tile(const SimulationState *sim, uint8_t value,
     Color edge;
     Color text;
 
-    tile_colors(sim, value, &fill, &edge, &text, &tag);
 
     DrawRectangle(x + 2, y + 3, TILE_SIZE, TILE_SIZE, Fade(BLACK, 0.28f));
     DrawRectangle(x, y, TILE_SIZE, TILE_SIZE, fill);
@@ -98,7 +65,7 @@ static void draw_tile(const SimulationState *sim, uint8_t value,
              y + (TILE_SIZE - font_size) / 2 + 5, font_size, text);
 }
 
-static void draw_board(const AppView *view)
+static void draw_board(const AppView *view, const GameAssets *assets)
 {
     const SimulationState *sim       = view->sim;
     const TileAnimation   *animation = view->animation;
@@ -121,7 +88,7 @@ static void draw_board(const AppView *view)
         uint8_t value = sim->board[i];
         if (value == 0u) continue;
         if (animation && animation->active && value == animation->tile_value) continue;
-        draw_tile(sim, value, (float)(i / BOARD_SIZE), (float)(i % BOARD_SIZE));
+        draw_tile(sim, value, (float)(i / BOARD_SIZE), (float)(i % BOARD_SIZE), assets);
     }
 
     if (animation && animation->active) {
@@ -132,7 +99,8 @@ static void draw_board(const AppView *view)
         float to_col   = (float)(animation->to_index   % BOARD_SIZE);
         draw_tile(sim, animation->tile_value,
                   lerp(from_row, to_row, t),
-                  lerp(from_col, to_col, t));
+                  lerp(from_col, to_col, t),
+                  assets );
     }
 
     DrawText(TextFormat("MOVES  %u", sim->move_count), BOARD_OFFSET_X,
@@ -157,7 +125,7 @@ static void draw_game_over(const AppView *view)
     draw_centered("PRESS ENTER TO PLAY AGAIN", SCREEN_HEIGHT / 2 + 52, 18, YELLOW);
 }
 
-void render_frame(const AppView *view)
+void render_frame(const AppView *view, const GameAssets *assets)
 {
     if (!view) return;
     ClearBackground(COLOR_BACKGROUND);
@@ -167,14 +135,14 @@ void render_frame(const AppView *view)
             draw_title();
             break;
         case GAME_PLAYING:
-            draw_board(view);
+            draw_board(view, assets);
             break;
         case GAME_PAUSED:
-            draw_board(view);
+            draw_board(view, assets);
             draw_pause();
             break;
         case GAME_OVER:
-            draw_board(view);
+            draw_board(view, assets);
             draw_game_over(view);
             break;
         default:
