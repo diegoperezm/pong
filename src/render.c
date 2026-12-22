@@ -36,6 +36,7 @@ static void draw_title(void)
     draw_centered("ICE: unlock first     MAGNET: move along a row or column",
                   374, 15, LIGHTGRAY);
 }
+
 static void draw_tile(const SimulationState *sim, 
                       uint8_t value,
                       float row, 
@@ -44,25 +45,8 @@ static void draw_tile(const SimulationState *sim,
 {
     int x = BOARD_OFFSET_X + (int)(col * (float)(TILE_SIZE + TILE_GAP));
     int y = BOARD_OFFSET_Y + (int)(row * (float)(TILE_SIZE + TILE_GAP));
-    const char *label = TextFormat("%u", (unsigned)value);
-    const char *tag;
-    int font_size = 30;
-    int text_width = MeasureText(label, font_size);
-    Color fill;
-    Color edge;
-    Color text;
 
-
-    DrawRectangle(x + 2, y + 3, TILE_SIZE, TILE_SIZE, Fade(BLACK, 0.28f));
-    DrawRectangle(x, y, TILE_SIZE, TILE_SIZE, fill);
-    DrawRectangleLines(x, y, TILE_SIZE, TILE_SIZE, edge);
-
-    if (tag) {
-        DrawText(tag, x + 6, y + 5, 10, text);
-    }
-
-    DrawText(label, x + (TILE_SIZE - text_width) / 2,
-             y + (TILE_SIZE - font_size) / 2 + 5, font_size, text);
+    DrawTexture(assets->player,x,y,WHITE);
 }
 
 static void draw_board(const AppView *view, const GameAssets *assets)
@@ -88,6 +72,7 @@ static void draw_board(const AppView *view, const GameAssets *assets)
         uint8_t value = sim->board[i];
         if (value == 0u) continue;
         if (animation && animation->active && value == animation->tile_value) continue;
+
         draw_tile(sim, value, (float)(i / BOARD_SIZE), (float)(i % BOARD_SIZE), assets);
     }
 

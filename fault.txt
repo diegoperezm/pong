@@ -1,0 +1,412 @@
+
+-------------------------------------
+Translated Report (Full Report Below)
+-------------------------------------
+
+Process:               15_puzzle_physics [1549]
+Path:                  /Users/USER/*/15_puzzle_physics
+Identifier:            15_puzzle_physics
+Version:               ???
+Code Type:             ARM-64 (Native)
+Parent Process:        zsh [1318]
+Responsible:           kitty [678]
+User ID:               501
+
+Date/Time:             2026-12-22 15:17:33.6997 -0300
+OS Version:            macOS 13.7.8 (22H730)
+Report Version:        12
+Anonymous UUID:        A40FCEAB-E354-E89E-51B1-3A6B68729313
+
+
+Time Awake Since Boot: 1100 seconds
+
+System Integrity Protection: enabled
+
+Crashed Thread:        0  Dispatch queue: com.apple.main-thread
+
+Exception Type:        EXC_BAD_ACCESS (SIGSEGV)
+Exception Codes:       KERN_INVALID_ADDRESS at 0x0000000059000000
+Exception Codes:       0x0000000000000001, 0x0000000059000000
+
+Termination Reason:    Namespace SIGNAL, Code 11 Segmentation fault: 11
+Terminating Process:   exc handler [1549]
+
+VM Region Info: 0x59000000 is not in any region.  Bytes before following region: 2847473664
+      REGION TYPE                    START - END         [ VSIZE] PRT/MAX SHRMOD  REGION DETAIL
+      UNUSED SPACE AT START
+--->  
+      __TEXT                      102b90000-102cc4000    [ 1232K] r-x/r-x SM=COW  ...uzzle_physics
+
+Thread 0 Crashed::  Dispatch queue: com.apple.main-thread
+0   15_puzzle_physics             	       0x102bdf630 TextLength + 44
+1   15_puzzle_physics             	       0x102bdf3e0 DrawTextEx + 112
+2   15_puzzle_physics             	       0x102bdf24c DrawText + 212
+3   15_puzzle_physics             	       0x102b98df0 draw_tile + 376
+4   15_puzzle_physics             	       0x102b98878 draw_board + 568
+5   15_puzzle_physics             	       0x102b98490 render_frame + 144
+6   15_puzzle_physics             	       0x102b96d64 main + 440
+7   dyld                          	       0x1aa627fd8 start + 2412
+
+Thread 1:
+0   libsystem_pthread.dylib       	       0x1aa97ad8c start_wqthread + 0
+
+Thread 2:: com.apple.NSEventThread
+0   libsystem_kernel.dylib        	       0x1aa93fef4 mach_msg2_trap + 8
+1   libsystem_kernel.dylib        	       0x1aa952220 mach_msg2_internal + 80
+2   libsystem_kernel.dylib        	       0x1aa948b58 mach_msg_overwrite + 604
+3   libsystem_kernel.dylib        	       0x1aa940270 mach_msg + 24
+4   CoreFoundation                	       0x1aaa5e6b4 __CFRunLoopServiceMachPort + 160
+5   CoreFoundation                	       0x1aaa5cf94 __CFRunLoopRun + 1208
+6   CoreFoundation                	       0x1aaa5c388 CFRunLoopRunSpecific + 612
+7   AppKit                        	       0x1addba7c8 _NSEventThread + 172
+8   libsystem_pthread.dylib       	       0x1aa97ffa8 _pthread_start + 148
+9   libsystem_pthread.dylib       	       0x1aa97ada0 thread_start + 8
+
+Thread 3:
+0   libsystem_pthread.dylib       	       0x1aa97ad8c start_wqthread + 0
+
+Thread 4:
+0   libsystem_pthread.dylib       	       0x1aa97ad8c start_wqthread + 0
+
+Thread 5:
+0   libsystem_pthread.dylib       	       0x1aa97ad8c start_wqthread + 0
+
+Thread 6:
+0   libsystem_pthread.dylib       	       0x1aa97ad8c start_wqthread + 0
+
+
+Thread 0 crashed with ARM Thread State (64-bit):
+    x0: 0x0000000059000000   x1: 0x0000000059000000   x2: 0x0000000100000001   x3: 0x000000016d26e1a8
+    x4: 0x43ef000000000001   x5: 0x0000000000000010   x6: 0x000000012b8de800   x7: 0x00000000000000f0
+    x8: 0x0000000059000000   x9: 0x0000000000000000  x10: 0x0000000102ccc3f8  x11: 0x00000001200b016f
+   x12: 0x000000000000016f  x13: 0x000000000000005b  x14: 0x0000000000000048  x15: 0x00000000ea46e919
+   x16: 0x00000001aa9ae640  x17: 0x000000020860c278  x18: 0x0000000000000000  x19: 0x0000000102b96bac
+   x20: 0x0000000102d18000  x21: 0x0000000102d19910  x22: 0x000000016d26f318  x23: 0x000000016d26f320
+   x24: 0x000000016d26f320  x25: 0x0000000000000001  x26: 0x0000000000000000  x27: 0x0000000000000000
+   x28: 0x0000000000000000   fp: 0x000000016d26e150   lr: 0x0000000102bdf3e0
+    sp: 0x000000016d26e010   pc: 0x0000000102bdf630 cpsr: 0x20001000
+   far: 0x0000000059000000  esr: 0x92000006 (Data Abort) byte read Translation fault
+
+Binary Images:
+       0x102b90000 -        0x102cc3fff 15_puzzle_physics (*) <99e7af6a-c1d5-3f66-83af-1bc3cf5fee54> /Users/USER/*/15_puzzle_physics
+       0x102d8c000 -        0x102dabfff liblzma.5.dylib (*) <7ee17e58-75c4-3879-85d4-97c8fc9f59bc> /opt/homebrew/*/liblzma.5.dylib
+       0x102df0000 -        0x102e13fff libpng16.16.dylib (*) <4c6959e2-9448-38cc-a094-e1f43d483258> /opt/homebrew/*/libpng16.16.dylib
+       0x102eac000 -        0x102f13fff libtiff.6.dylib (*) <fa192f7a-07c6-365c-93c4-2ea7fa0deee0> /opt/homebrew/*/libtiff.6.dylib
+       0x102d70000 -        0x102d77fff libgif.7.2.0.dylib (*) <8c504e3a-8e67-332b-85fb-ca6570c70edb> /opt/homebrew/*/libgif.7.2.0.dylib
+       0x102f34000 -        0x102f8ffff libjpeg.8.3.2.dylib (*) <7c88e535-7cc4-31ff-ab5b-912859cce161> /opt/homebrew/*/libjpeg.8.3.2.dylib
+       0x103054000 -        0x1030e7fff libzstd.1.5.7.dylib (*) <c1757d56-408b-38b3-bee3-fddbf1d6f38e> /opt/homebrew/*/libzstd.1.5.7.dylib
+       0x107158000 -        0x107163fff libobjc-trampolines.dylib (*) <4daa2f71-4c51-3179-9c85-34a3e49c7fc0> /usr/lib/libobjc-trampolines.dylib
+       0x10894c000 -        0x1089b7fff com.apple.AppleMetalOpenGLRenderer (1.0) <49868112-30c6-37ae-9907-6e5bb4d6a8b6> /System/Library/Extensions/AppleMetalOpenGLRenderer.bundle/Contents/MacOS/AppleMetalOpenGLRenderer
+       0x1aa622000 -        0x1aa6b0f3f dyld (*) <f8649ded-0744-370a-b284-0664c67fe4db> /usr/lib/dyld
+       0x1aa979000 -        0x1aa985fff libsystem_pthread.dylib (*) <e74e3db0-f8cb-34ab-831e-db30cbec154f> /usr/lib/system/libsystem_pthread.dylib
+       0x1aa93f000 -        0x1aa978ff7 libsystem_kernel.dylib (*) <9d3b47bc-0344-3c8e-af82-941424b5e199> /usr/lib/system/libsystem_kernel.dylib
+       0x1aa9df000 -        0x1aaeb8fff com.apple.CoreFoundation (6.9) <c2f8baae-1100-3b56-8291-a30c7a51956d> /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+       0x1adc57000 -        0x1aeb67fff com.apple.AppKit (6.9) <437837dd-3b5e-3931-aa17-2508329a2920> /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+               0x0 - 0xffffffffffffffff ??? (*) <00000000-0000-0000-0000-000000000000> ???
+
+External Modification Summary:
+  Calls made by other processes targeting this process:
+    task_for_pid: 0
+    thread_create: 0
+    thread_set_state: 0
+  Calls made by this process:
+    task_for_pid: 0
+    thread_create: 0
+    thread_set_state: 0
+  Calls made by all processes on this machine:
+    task_for_pid: 0
+    thread_create: 0
+    thread_set_state: 0
+
+VM Region Summary:
+ReadOnly portion of Libraries: Total=1.0G resident=0K(0%) swapped_out_or_unallocated=1.0G(100%)
+Writable regions: Total=1.4G written=0K(0%) resident=0K(0%) swapped_out=0K(0%) unallocated=1.4G(100%)
+
+                                VIRTUAL   REGION 
+REGION TYPE                        SIZE    COUNT (non-coalesced) 
+===========                     =======  ======= 
+Accelerate framework               256K        2 
+Activity Tracing                   256K        1 
+CG backing stores                  768K        4 
+CG image                            96K        5 
+ColorSync                          512K       25 
+CoreAnimation                       96K        6 
+CoreGraphics                        32K        2 
+CoreServices                      9712K        1 
+CoreUI image data                  544K        7 
+Foundation                          16K        1 
+Kernel Alloc Once                   32K        1 
+MALLOC                           264.3M       55 
+MALLOC guard page                  192K        8 
+MALLOC_MEDIUM (reserved)         720.0M        6         reserved VM address space (unallocated)
+MALLOC_NANO (reserved)           384.0M        1         reserved VM address space (unallocated)
+OpenGL GLSL                        256K        3 
+STACK GUARD                       56.1M        7 
+Stack                             11.2M        7 
+VM_ALLOCATE                       1536K       14 
+__AUTH                             681K      176 
+__AUTH_CONST                      12.9M      333 
+__CTF                               824        1 
+__DATA                            3102K      324 
+__DATA_CONST                      15.5M      342 
+__DATA_DIRTY                       717K      110 
+__FONT_DATA                        2352        1 
+__GLSLBUILTINS                    5174K        1 
+__LINKEDIT                       804.0M       10 
+__OBJC_RO                         66.4M        1 
+__OBJC_RW                         2012K        1 
+__TEXT                           254.9M      356 
+dyld private memory                272K        2 
+mapped file                      207.6M       35 
+shared memory                      960K       18 
+===========                     =======  ======= 
+TOTAL                              2.8G     1867 
+TOTAL, minus reserved VM space     1.7G     1867 
+
+
+
+-----------
+Full Report
+-----------
+
+{"app_name":"15_puzzle_physics","timestamp":"2026-12-22 15:17:34.00 -0300","app_version":"","slice_uuid":"99e7af6a-c1d5-3f66-83af-1bc3cf5fee54","build_version":"","platform":1,"share_with_app_devs":0,"is_first_party":1,"bug_type":"309","os_version":"macOS 13.7.8 (22H730)","roots_installed":0,"incident_id":"7CE3FB9C-A5BC-4353-9633-D638277B048F","name":"15_puzzle_physics"}
+{
+  "uptime" : 1100,
+  "procRole" : "Foreground",
+  "version" : 2,
+  "userID" : 501,
+  "deployVersion" : 210,
+  "modelCode" : "Macmini9,1",
+  "coalitionID" : 838,
+  "osVersion" : {
+    "train" : "macOS 13.7.8",
+    "build" : "22H730",
+    "releaseType" : "User"
+  },
+  "captureTime" : "2026-12-22 15:17:33.6997 -0300",
+  "incident" : "7CE3FB9C-A5BC-4353-9633-D638277B048F",
+  "pid" : 1549,
+  "translated" : false,
+  "cpuType" : "ARM-64",
+  "roots_installed" : 0,
+  "bug_type" : "309",
+  "procLaunch" : "2026-12-22 15:17:20.5535 -0300",
+  "procStartAbsTime" : 26929476359,
+  "procExitAbsTime" : 27244946483,
+  "procName" : "15_puzzle_physics",
+  "procPath" : "\/Users\/USER\/*\/15_puzzle_physics",
+  "parentProc" : "zsh",
+  "parentPid" : 1318,
+  "coalitionName" : "net.kovidgoyal.kitty",
+  "crashReporterKey" : "A40FCEAB-E354-E89E-51B1-3A6B68729313",
+  "responsiblePid" : 678,
+  "responsibleProc" : "kitty",
+  "codeSigningID" : "15_puzzle_physics",
+  "codeSigningTeamID" : "",
+  "codeSigningFlags" : 570556929,
+  "codeSigningValidationCategory" : 10,
+  "codeSigningTrustLevel" : 0,
+  "sip" : "enabled",
+  "vmRegionInfo" : "0x59000000 is not in any region.  Bytes before following region: 2847473664\n      REGION TYPE                    START - END         [ VSIZE] PRT\/MAX SHRMOD  REGION DETAIL\n      UNUSED SPACE AT START\n--->  \n      __TEXT                      102b90000-102cc4000    [ 1232K] r-x\/r-x SM=COW  ...uzzle_physics",
+  "exception" : {"codes":"0x0000000000000001, 0x0000000059000000","rawCodes":[1,1493172224],"type":"EXC_BAD_ACCESS","signal":"SIGSEGV","subtype":"KERN_INVALID_ADDRESS at 0x0000000059000000"},
+  "termination" : {"flags":0,"code":11,"namespace":"SIGNAL","indicator":"Segmentation fault: 11","byProc":"exc handler","byPid":1549},
+  "vmregioninfo" : "0x59000000 is not in any region.  Bytes before following region: 2847473664\n      REGION TYPE                    START - END         [ VSIZE] PRT\/MAX SHRMOD  REGION DETAIL\n      UNUSED SPACE AT START\n--->  \n      __TEXT                      102b90000-102cc4000    [ 1232K] r-x\/r-x SM=COW  ...uzzle_physics",
+  "extMods" : {"caller":{"thread_create":0,"thread_set_state":0,"task_for_pid":0},"system":{"thread_create":0,"thread_set_state":0,"task_for_pid":0},"targeted":{"thread_create":0,"thread_set_state":0,"task_for_pid":0},"warnings":0},
+  "faultingThread" : 0,
+  "threads" : [{"triggered":true,"id":19648,"threadState":{"x":[{"value":1493172224},{"value":1493172224},{"value":4294967297},{"value":6126231976},{"value":4895131319975018497},{"value":16},{"value":5025687552},{"value":240},{"value":1493172224},{"value":0},{"value":4341941240,"symbolLocation":0,"symbol":"RLGL"},{"value":4832559471},{"value":367},{"value":91},{"value":72},{"value":3930515737},{"value":7157245504,"symbolLocation":0,"symbol":"_platform_memmove"},{"value":8730493560},{"value":0},{"value":4340673452,"symbolLocation":0,"symbol":"main"},{"value":4342251520},{"value":4342257936},{"value":6126236440},{"value":6126236448},{"value":6126236448},{"value":1},{"value":0},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":4340970464},"cpsr":{"value":536875008},"fp":{"value":6126231888},"sp":{"value":6126231568},"esr":{"value":2449473542,"description":"(Data Abort) byte read Translation fault"},"pc":{"value":4340971056,"matchesCrashFrame":1},"far":{"value":1493172224}},"queue":"com.apple.main-thread","frames":[{"imageOffset":325168,"symbol":"TextLength","symbolLocation":44,"imageIndex":0},{"imageOffset":324576,"symbol":"DrawTextEx","symbolLocation":112,"imageIndex":0},{"imageOffset":324172,"symbol":"DrawText","symbolLocation":212,"imageIndex":0},{"imageOffset":36336,"symbol":"draw_tile","symbolLocation":376,"imageIndex":0},{"imageOffset":34936,"symbol":"draw_board","symbolLocation":568,"imageIndex":0},{"imageOffset":33936,"symbol":"render_frame","symbolLocation":144,"imageIndex":0},{"imageOffset":28004,"symbol":"main","symbolLocation":440,"imageIndex":0},{"imageOffset":24536,"symbol":"start","symbolLocation":2412,"imageIndex":9}]},{"id":19653,"frames":[{"imageOffset":7564,"symbol":"start_wqthread","symbolLocation":0,"imageIndex":10}]},{"id":19676,"name":"com.apple.NSEventThread","frames":[{"imageOffset":3828,"symbol":"mach_msg2_trap","symbolLocation":8,"imageIndex":11},{"imageOffset":78368,"symbol":"mach_msg2_internal","symbolLocation":80,"imageIndex":11},{"imageOffset":39768,"symbol":"mach_msg_overwrite","symbolLocation":604,"imageIndex":11},{"imageOffset":4720,"symbol":"mach_msg","symbolLocation":24,"imageIndex":11},{"imageOffset":521908,"symbol":"__CFRunLoopServiceMachPort","symbolLocation":160,"imageIndex":12},{"imageOffset":515988,"symbol":"__CFRunLoopRun","symbolLocation":1208,"imageIndex":12},{"imageOffset":512904,"symbol":"CFRunLoopRunSpecific","symbolLocation":612,"imageIndex":12},{"imageOffset":1456072,"symbol":"_NSEventThread","symbolLocation":172,"imageIndex":13},{"imageOffset":28584,"symbol":"_pthread_start","symbolLocation":148,"imageIndex":10},{"imageOffset":7584,"symbol":"thread_start","symbolLocation":8,"imageIndex":10}]},{"id":19678,"frames":[{"imageOffset":7564,"symbol":"start_wqthread","symbolLocation":0,"imageIndex":10}]},{"id":19693,"frames":[{"imageOffset":7564,"symbol":"start_wqthread","symbolLocation":0,"imageIndex":10}]},{"id":19694,"frames":[{"imageOffset":7564,"symbol":"start_wqthread","symbolLocation":0,"imageIndex":10}]},{"id":19695,"frames":[{"imageOffset":7564,"symbol":"start_wqthread","symbolLocation":0,"imageIndex":10}]}],
+  "usedImages" : [
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4340645888,
+    "size" : 1261568,
+    "uuid" : "99e7af6a-c1d5-3f66-83af-1bc3cf5fee54",
+    "path" : "\/Users\/USER\/*\/15_puzzle_physics",
+    "name" : "15_puzzle_physics"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4342726656,
+    "size" : 131072,
+    "uuid" : "7ee17e58-75c4-3879-85d4-97c8fc9f59bc",
+    "path" : "\/opt\/homebrew\/*\/liblzma.5.dylib",
+    "name" : "liblzma.5.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4343136256,
+    "size" : 147456,
+    "uuid" : "4c6959e2-9448-38cc-a094-e1f43d483258",
+    "path" : "\/opt\/homebrew\/*\/libpng16.16.dylib",
+    "name" : "libpng16.16.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4343906304,
+    "size" : 425984,
+    "uuid" : "fa192f7a-07c6-365c-93c4-2ea7fa0deee0",
+    "path" : "\/opt\/homebrew\/*\/libtiff.6.dylib",
+    "name" : "libtiff.6.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4342611968,
+    "size" : 32768,
+    "uuid" : "8c504e3a-8e67-332b-85fb-ca6570c70edb",
+    "path" : "\/opt\/homebrew\/*\/libgif.7.2.0.dylib",
+    "name" : "libgif.7.2.0.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4344463360,
+    "size" : 376832,
+    "uuid" : "7c88e535-7cc4-31ff-ab5b-912859cce161",
+    "path" : "\/opt\/homebrew\/*\/libjpeg.8.3.2.dylib",
+    "name" : "libjpeg.8.3.2.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4345643008,
+    "size" : 606208,
+    "uuid" : "c1757d56-408b-38b3-bee3-fddbf1d6f38e",
+    "path" : "\/opt\/homebrew\/*\/libzstd.1.5.7.dylib",
+    "name" : "libzstd.1.5.7.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 4413816832,
+    "size" : 49152,
+    "uuid" : "4daa2f71-4c51-3179-9c85-34a3e49c7fc0",
+    "path" : "\/usr\/lib\/libobjc-trampolines.dylib",
+    "name" : "libobjc-trampolines.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 4438933504,
+    "CFBundleShortVersionString" : "1.0",
+    "CFBundleIdentifier" : "com.apple.AppleMetalOpenGLRenderer",
+    "size" : 442368,
+    "uuid" : "49868112-30c6-37ae-9907-6e5bb4d6a8b6",
+    "path" : "\/System\/Library\/Extensions\/AppleMetalOpenGLRenderer.bundle\/Contents\/MacOS\/AppleMetalOpenGLRenderer",
+    "name" : "AppleMetalOpenGLRenderer",
+    "CFBundleVersion" : "1"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 7153524736,
+    "size" : 585536,
+    "uuid" : "f8649ded-0744-370a-b284-0664c67fe4db",
+    "path" : "\/usr\/lib\/dyld",
+    "name" : "dyld"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 7157026816,
+    "size" : 53248,
+    "uuid" : "e74e3db0-f8cb-34ab-831e-db30cbec154f",
+    "path" : "\/usr\/lib\/system\/libsystem_pthread.dylib",
+    "name" : "libsystem_pthread.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 7156789248,
+    "size" : 237560,
+    "uuid" : "9d3b47bc-0344-3c8e-af82-941424b5e199",
+    "path" : "\/usr\/lib\/system\/libsystem_kernel.dylib",
+    "name" : "libsystem_kernel.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 7157444608,
+    "CFBundleShortVersionString" : "6.9",
+    "CFBundleIdentifier" : "com.apple.CoreFoundation",
+    "size" : 5087232,
+    "uuid" : "c2f8baae-1100-3b56-8291-a30c7a51956d",
+    "path" : "\/System\/Library\/Frameworks\/CoreFoundation.framework\/Versions\/A\/CoreFoundation",
+    "name" : "CoreFoundation",
+    "CFBundleVersion" : "1979.104.902"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 7210364928,
+    "CFBundleShortVersionString" : "6.9",
+    "CFBundleIdentifier" : "com.apple.AppKit",
+    "size" : 15798272,
+    "uuid" : "437837dd-3b5e-3931-aa17-2508329a2920",
+    "path" : "\/System\/Library\/Frameworks\/AppKit.framework\/Versions\/C\/AppKit",
+    "name" : "AppKit",
+    "CFBundleVersion" : "2299.77.138"
+  },
+  {
+    "size" : 0,
+    "source" : "A",
+    "base" : 0,
+    "uuid" : "00000000-0000-0000-0000-000000000000"
+  }
+],
+  "sharedCache" : {
+  "base" : 7152861184,
+  "size" : 3583950848,
+  "uuid" : "36ba6166-3a99-30e0-a8b9-61419d29794d"
+},
+  "vmSummary" : "ReadOnly portion of Libraries: Total=1.0G resident=0K(0%) swapped_out_or_unallocated=1.0G(100%)\nWritable regions: Total=1.4G written=0K(0%) resident=0K(0%) swapped_out=0K(0%) unallocated=1.4G(100%)\n\n                                VIRTUAL   REGION \nREGION TYPE                        SIZE    COUNT (non-coalesced) \n===========                     =======  ======= \nAccelerate framework               256K        2 \nActivity Tracing                   256K        1 \nCG backing stores                  768K        4 \nCG image                            96K        5 \nColorSync                          512K       25 \nCoreAnimation                       96K        6 \nCoreGraphics                        32K        2 \nCoreServices                      9712K        1 \nCoreUI image data                  544K        7 \nFoundation                          16K        1 \nKernel Alloc Once                   32K        1 \nMALLOC                           264.3M       55 \nMALLOC guard page                  192K        8 \nMALLOC_MEDIUM (reserved)         720.0M        6         reserved VM address space (unallocated)\nMALLOC_NANO (reserved)           384.0M        1         reserved VM address space (unallocated)\nOpenGL GLSL                        256K        3 \nSTACK GUARD                       56.1M        7 \nStack                             11.2M        7 \nVM_ALLOCATE                       1536K       14 \n__AUTH                             681K      176 \n__AUTH_CONST                      12.9M      333 \n__CTF                               824        1 \n__DATA                            3102K      324 \n__DATA_CONST                      15.5M      342 \n__DATA_DIRTY                       717K      110 \n__FONT_DATA                        2352        1 \n__GLSLBUILTINS                    5174K        1 \n__LINKEDIT                       804.0M       10 \n__OBJC_RO                         66.4M        1 \n__OBJC_RW                         2012K        1 \n__TEXT                           254.9M      356 \ndyld private memory                272K        2 \nmapped file                      207.6M       35 \nshared memory                      960K       18 \n===========                     =======  ======= \nTOTAL                              2.8G     1867 \nTOTAL, minus reserved VM space     1.7G     1867 \n",
+  "legacyInfo" : {
+  "threadTriggered" : {
+    "queue" : "com.apple.main-thread"
+  }
+},
+  "logWritingSignature" : "b94f0d6546cdfbcda36296f9a5c06572775dd1d6",
+  "trialInfo" : {
+  "rollouts" : [
+    {
+      "rolloutId" : "64c17a9925d75a7281053d4c",
+      "factorPackIds" : {
+        "SIRI_AUDIO_DISABLE_MEDIA_ENTITY_SYNC" : "64d29746ad29a465b3bbeace"
+      },
+      "deploymentId" : 240000002
+    },
+    {
+      "rolloutId" : "62c73fd17cce0d1b0bcb8a02",
+      "factorPackIds" : {
+
+      },
+      "deploymentId" : 240000212
+    }
+  ],
+  "experiments" : [
+
+  ]
+}
+}
+
+Model: Macmini9,1, BootROM 11881.140.96, proc 8:4:4 processors, 8 GB, SMC 
+Graphics: Apple M1, Apple M1, Built-In
+Display: LG IPS FULLHD, 1920 x 1080 (1080p FHD - Full High Definition), Main, MirrorOff, Online
+Memory Module: LPDDR4, Micron
+AirPort: spairport_wireless_card_type_wifi (0x14E4, 0x4378), wl0: May 13 2023 07:20:48 version 18.20.383.15.7.8.150 FWID 01-b37727a5
+Bluetooth: Version (null), 0 services, 0 devices, 0 incoming serial ports
+Network Service: Ethernet, Ethernet, en0
+USB Device: USB30Bus
+USB Device: 4-Port USB 3.0 Hub
+USB Device: Poly Blackwire 3320 Series
+USB Device: 4-Port USB 2.0 Hub
+USB Device: Corsair K65 Gaming Keyboard
+USB Device: USB Receiver
+USB Device: USB31Bus
+USB Device: USB31Bus
+USB Device: Extreme 55AE
+Thunderbolt Bus: Mac mini, Apple Inc.
+Thunderbolt Bus: Mac mini, Apple Inc.

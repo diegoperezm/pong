@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.12)
+cmake_minimum_required(VERSION 3.13)
 project(15_puzzle_physics C)
 
 set(CMAKE_C_STANDARD 99)
@@ -45,9 +45,18 @@ target_include_directories(
  )
 target_link_libraries(15_puzzle_physics PRIVATE raylib)
 
+
 #  src/app.c src/simulation.c src/render.c src/events.c src/input.c src/input_source.c src/rng.c src/log.c src/debug.c
 
 # cmake -S . -B build
 # cmake --build build --target tags
 
+# cmake -S . -B build && cmake --build build
+#clang -std=c99 -g -O0 -Wall -Wextra \
+#  -fsanitize=address,undefined -fno-omit-frame-pointer \
+#  -Isrc -Ithird_party -Ithird_party/raylib/src \
+#  src/*.c "$(find build -name libraylib.a)" \
+#  -framework Cocoa -framework IOKit -framework CoreVideo \
+#  -framework CoreAudio -framework AudioToolbox -framework OpenGL \
+#  -o 15_puzzle_debug
 
