@@ -32,7 +32,7 @@ int main(void)
   debug_init(&debug);
   app_init(&app, (uint64_t)time(NULL));
 
-  while (!WindowShouldClose()) {
+  while (!WindowShouldClose() && !app.quit_requested) {
       GameInput input = {0};
       float frame_time = GetFrameTime();
       AppView view;

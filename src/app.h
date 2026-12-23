@@ -15,6 +15,7 @@ typedef struct {
     uint64_t base_seed;
     uint32_t match_counter;
     char status[96];
+    bool quit_requested;
 } App;
 
 typedef struct {

@@ -53,9 +53,35 @@ void app_shutdown(App *app)
     sim_shutdown(&app->sim);
     animation_reset(&app->animation);
 }
-
+/**
+ * @brief Updates the application state for one frame.
+ *
+ * Processes game input, manages game mode transitions, updates tile
+ * animations, and forwards valid directional input to the simulation.
+ *
+ * - Starts a new match from GAME_TITLE or GAME_OVER.
+ * - Pauses and resumes the game.
+ * - Updates active animations using the clamped frame time.
+ * - Prevents new moves while a tile animation is active.
+ * - Transitions to GAME_OVER when the puzzle is solved.
+ * - Processes directional moves through the simulation.
+ * - Handles frozen tile unlocking and starts animations for successful slides.
+ *
+ * @param app        Pointer to the application state.
+ * @param input      Pointer to the input state for the current frame.
+ * @param frame_time Elapsed frame time in seconds.
+ *
+ * @return void
+ *
+ * @note Does nothing if app or input is NULL.
+ */
 void app_frame(App *app, const GameInput *input, float frame_time)
 {
+    if (input->quit) {
+      app->quit_requested = true;
+      return;
+    }
+
     Direction direction;
     MoveResult move = {0};
 

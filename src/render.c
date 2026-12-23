@@ -46,7 +46,17 @@ static void draw_tile(const SimulationState *sim,
     int x = BOARD_OFFSET_X + (int)(col * (float)(TILE_SIZE + TILE_GAP));
     int y = BOARD_OFFSET_Y + (int)(row * (float)(TILE_SIZE + TILE_GAP));
 
-    DrawTexture(assets->player,x,y,WHITE);
+    switch(sim->tile_type[value]){
+     case TILE_NORMAL:
+      DrawTexture(assets->player,x,y,WHITE);
+      break;
+     case TILE_FROZEN:
+      DrawTexture(assets->grass,x,y,WHITE);
+      break;
+     case TILE_MAGNETIC:
+       DrawTexture(assets->rock,x,y,WHITE);
+      break;
+    }
 }
 
 static void draw_board(const AppView *view, const GameAssets *assets)

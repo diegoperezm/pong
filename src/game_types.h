@@ -26,6 +26,7 @@ typedef struct {
     bool right;
     bool start;
     bool pause;
+    bool quit;
     bool debug_toggle;
 } GameInput;
 
