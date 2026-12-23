@@ -37,8 +37,7 @@ static void draw_title(void)
                   374, 15, LIGHTGRAY);
 }
 
-static void draw_tile(const SimulationState *sim, 
-                      uint8_t value,
+static void draw_tile(uint8_t value,
                       float row, 
                       float col,
                       const GameAssets *assets)
@@ -73,7 +72,7 @@ static void draw_board(const AppView *view, const GameAssets *assets)
         if (value == 0u) continue;
         if (animation && animation->active && value == animation->tile_value) continue;
 
-        draw_tile(sim, value, (float)(i / BOARD_SIZE), (float)(i % BOARD_SIZE), assets);
+        draw_tile(value, (float)(i / BOARD_SIZE), (float)(i % BOARD_SIZE), assets);
     }
 
     if (animation && animation->active) {
@@ -82,7 +81,7 @@ static void draw_board(const AppView *view, const GameAssets *assets)
         float from_col = (float)(animation->from_index % BOARD_SIZE);
         float to_row   = (float)(animation->to_index   / BOARD_SIZE);
         float to_col   = (float)(animation->to_index   % BOARD_SIZE);
-        draw_tile(sim, animation->tile_value,
+        draw_tile(animation->tile_value,
                   lerp(from_row, to_row, t),
                   lerp(from_col, to_col, t),
                   assets );
