@@ -38,6 +38,7 @@ add_executable(15_puzzle_physics
    src/render.c
    src/render.h
    src/rng.c
+   src/tile_behaviors.c
    src/simulation.c
 )
 target_include_directories(

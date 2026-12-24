@@ -2,6 +2,7 @@
 
 #include "config.h"
 #include "rng.h"
+#include "tile_behaviors.h"
 #include "tile_types.h"
 
 #include <assert.h>
@@ -33,33 +34,24 @@ static Direction opposite_direction(Direction direction)
     }
 }
 
-const char *tile_type_name(TileType type)
-{
-    switch (type) {
-        case TILE_NORMAL:   return "NORMAL";
-        case TILE_FROZEN:   return "FROZEN";
-        case TILE_MAGNETIC: return "MAGNETIC";
-        case TILE_EMPTY:    return "EMPTY";
-        default:            return "INVALID";
-    }
-}
-
 static bool position_in_bounds(int row, int col)
 {
     return row >= 0 && row < BOARD_SIZE && col >= 0 && col < BOARD_SIZE;
 }
 
+static const TileBehavior *behavior_for_value(const SimulationState *state,
+                                               uint8_t tile_value)
+{
+    if (!state || tile_value == 0u || tile_value >= TOTAL_TILES) {
+        return NULL;
+    }
+    return tile_behavior_for(state->tiles[tile_value].type);
+}
+
 /*
- * Direction is the direction in which a tile travels toward the empty cell.
- *
- * Normal/frozen tiles must be adjacent to the empty cell.
- * A magnetic tile may exchange positions with the empty cell anywhere along
- * the same row or column. Intervening tiles are not moved. This is deliberately
- * a reversible operation: applying the opposite direction moves the magnet
- * back to its previous position.
- *
- * If a magnetic tile exists on the selected ray, it takes priority over the
- * adjacent ordinary tile. This makes the four directional inputs unambiguous.
+ * Select a magnetic tile anywhere on the directional ray first. Otherwise,
+ * select the adjacent tile. The behavior table decides which base tile types
+ * can use remote movement and whether the selected tile can currently move.
  */
 static bool find_source_index(const SimulationState *state, Direction direction,
                               uint8_t *source_index)
@@ -74,23 +66,23 @@ static bool find_source_index(const SimulationState *state, Direction direction,
     int adjacent_col;
 
     if (!state || !source_index ||
-        !direction_delta(direction, &dr, &dc)) {
+        !direction_delta(direction, &dr, &dc) ||
+        state->empty_index >= TOTAL_TILES) {
         return false;
     }
 
     empty_row = (int)state->empty_index / BOARD_SIZE;
     empty_col = (int)state->empty_index % BOARD_SIZE;
 
-    /* First search the entire ray for a magnetic tile. */
     row = empty_row - dr;
     col = empty_col - dc;
 
     while (position_in_bounds(row, col)) {
         uint8_t index = (uint8_t)(row * BOARD_SIZE + col);
         uint8_t value = state->board[index];
+        const TileBehavior *behavior = behavior_for_value(state, value);
 
-        if (value != 0u && value < TOTAL_TILES &&
-            state->tile_type[value] == TILE_MAGNETIC) {
+        if (behavior && behavior->selects_remote_source(&state->tiles[value])) {
             *source_index = index;
             return true;
         }
@@ -99,7 +91,6 @@ static bool find_source_index(const SimulationState *state, Direction direction,
         col -= dc;
     }
 
-    /* No magnet on this ray: only the immediately adjacent tile can move. */
     adjacent_row = empty_row - dr;
     adjacent_col = empty_col - dc;
 
@@ -111,31 +102,42 @@ static bool find_source_index(const SimulationState *state, Direction direction,
     return state->board[*source_index] != 0u;
 }
 
-static bool swap_is_reversible(const SimulationState *state, Direction direction,
-                               uint8_t source_index);
-
 static bool source_can_slide(const SimulationState *state, Direction direction,
                              uint8_t source_index)
 {
-    SimulationState probe;
-    uint8_t         tile_value;
+    uint8_t tile_value;
+    int dr = 0;
+    int dc = 0;
+    int source_row;
+    int source_col;
+    int empty_row;
+    int empty_col;
+    bool adjacent;
+    const TileBehavior *behavior;
 
-    if (!state || source_index >= TOTAL_TILES) {
+    if (!state || source_index >= TOTAL_TILES ||
+        !direction_delta(direction, &dr, &dc)) {
         return false;
     }
 
     tile_value = state->board[source_index];
-    if (tile_value == 0u || tile_value >= TOTAL_TILES) {
+    behavior = behavior_for_value(state, tile_value);
+    if (!behavior) {
         return false;
     }
 
-    probe = *state;
-    if (probe.tile_type[tile_value] == TILE_FROZEN) {
-        probe.tile_flags[tile_value] |= TILE_FLAG_UNLOCKED;
-    }
+    source_row = (int)source_index / BOARD_SIZE;
+    source_col = (int)source_index % BOARD_SIZE;
+    empty_row = (int)state->empty_index / BOARD_SIZE;
+    empty_col = (int)state->empty_index % BOARD_SIZE;
+    adjacent = (source_row == empty_row - dr &&
+                source_col == empty_col - dc);
 
-    return swap_is_reversible(&probe, direction, source_index);
+    return behavior->can_move(&state->tiles[tile_value], adjacent);
 }
+
+static bool swap_is_reversible(const SimulationState *state, Direction direction,
+                               uint8_t source_index);
 
 bool sim_can_move(const SimulationState *state, Direction direction)
 {
@@ -146,14 +148,11 @@ bool sim_can_move(const SimulationState *state, Direction direction)
     }
 
     return find_source_index(state, direction, &source_index) &&
-           source_can_slide(state, direction, source_index);
+           source_can_slide(state, direction, source_index) &&
+           swap_is_reversible(state, direction, source_index);
 }
 
-/*
- * Performs the board exchange only. It does not enforce frozen-tile rules,
- * count moves, emit events, or update win state. Shuffle uses this low-level
- * operation to construct a state reachable through reversible board moves.
- */
+/* Board exchange only; tile metadata remains indexed by tile identity. */
 static bool apply_swap(SimulationState *state, uint8_t source_index,
                        MoveResult *result)
 {
@@ -166,7 +165,7 @@ static bool apply_swap(SimulationState *state, uint8_t source_index,
     }
 
     destination_index = state->empty_index;
-    tile_value        = state->board[source_index];
+    tile_value = state->board[source_index];
 
     if (tile_value == 0u || tile_value >= TOTAL_TILES) {
         return false;
@@ -179,27 +178,22 @@ static bool apply_swap(SimulationState *state, uint8_t source_index,
     state->empty_index = source_index;
 
     if (result) {
-        result->kind       = MOVE_KIND_SLID;
+        result->kind = MOVE_KIND_SLID;
         result->tile_value = tile_value;
         result->from_index = source_index;
-        result->to_index   = destination_index;
+        result->to_index = destination_index;
     }
 
     return true;
 }
 
-/*
- * Reject a board exchange if the opposite directional input would resolve to
- * a different tile (for example, a magnetic tile intercepting the reverse ray).
- * This keeps every accepted slide reversible and prevents the special tile
- * from creating accidental dead ends.
- */
+/* Reject swaps whose opposite directional input would not restore the board. */
 static bool swap_is_reversible(const SimulationState *state, Direction direction,
                                uint8_t source_index)
 {
     SimulationState probe;
-    uint8_t         destination_index;
-    uint8_t         reverse_source;
+    uint8_t destination_index;
+    uint8_t reverse_source;
 
     if (!state) {
         return false;
@@ -256,7 +250,6 @@ bool sim_move(SimulationState *state, Direction direction, MoveResult *result,
               EventQueue *events)
 {
     uint8_t source_index;
-    uint8_t tile_value;
     MoveResult move = {0};
 
     if (result) {
@@ -264,39 +257,9 @@ bool sim_move(SimulationState *state, Direction direction, MoveResult *result,
     }
 
     if (!state || state->match_over || state->is_solved ||
-        !find_source_index(state, direction, &source_index)) {
-        return false;
-    }
-
-    tile_value = state->board[source_index];
-    if (tile_value == 0u || tile_value >= TOTAL_TILES) {
-        return false;
-    }
-
-    /* A locked frozen tile consumes one input to thaw, but does not slide. */
-    if (state->tile_type[tile_value] == TILE_FROZEN &&
-        (state->tile_flags[tile_value] & TILE_FLAG_UNLOCKED) == 0u) {
-        if (!source_can_slide(state, direction, source_index)) {
-            return false;
-        }
-
-        state->tile_flags[tile_value] |= TILE_FLAG_UNLOCKED;
-
-        move.kind       = MOVE_KIND_UNLOCKED;
-        move.tile_value = tile_value;
-        move.from_index = source_index;
-        move.to_index   = source_index;
-
-        if (result) {
-            *result = move;
-        }
-
-        push_event(events, EVT_TILE_UNLOCKED, state->move_count,
-                   tile_value, source_index, source_index);
-        return true;
-    }
-
-    if (!swap_is_reversible(state, direction, source_index)) {
+        !find_source_index(state, direction, &source_index) ||
+        !source_can_slide(state, direction, source_index) ||
+        !swap_is_reversible(state, direction, source_index)) {
         return false;
     }
 
@@ -305,7 +268,7 @@ bool sim_move(SimulationState *state, Direction direction, MoveResult *result,
     }
 
     state->move_count++;
-    state->is_solved  = sim_check_solved(state);
+    state->is_solved = sim_check_solved(state);
     state->match_over = state->is_solved;
 
     if (result) {
@@ -321,6 +284,60 @@ bool sim_move(SimulationState *state, Direction direction, MoveResult *result,
     }
 
     return true;
+}
+
+bool sim_apply_effect(SimulationState *state, uint8_t tile_value,
+                      unsigned int effect, float duration)
+{
+    const unsigned int valid_effects = EFFECT_FROZEN | EFFECT_MAGNETIC;
+    Tile *tile;
+
+    if (!state || tile_value == 0u || tile_value >= TOTAL_TILES ||
+        effect == EFFECT_NONE || (effect & ~valid_effects) != 0u ||
+        duration <= 0.0f) {
+        return false;
+    }
+
+    tile = &state->tiles[tile_value];
+    tile->effects |= effect;
+
+    if ((effect & EFFECT_FROZEN) != 0u) {
+        tile->frozen_remaining = duration;
+    }
+    if ((effect & EFFECT_MAGNETIC) != 0u) {
+        tile->magnetic_remaining = duration;
+    }
+
+    return true;
+}
+
+void sim_update_effects(SimulationState *state, float frame_time)
+{
+    int i;
+
+    if (!state || frame_time <= 0.0f) {
+        return;
+    }
+
+    for (i = 1; i < TOTAL_TILES; ++i) {
+        Tile *tile = &state->tiles[i];
+
+        if ((tile->effects & EFFECT_FROZEN) != 0u) {
+            tile->frozen_remaining -= frame_time;
+            if (tile->frozen_remaining <= 0.0f) {
+                tile->frozen_remaining = 0.0f;
+                tile->effects &= ~((unsigned int)EFFECT_FROZEN);
+            }
+        }
+
+        if ((tile->effects & EFFECT_MAGNETIC) != 0u) {
+            tile->magnetic_remaining -= frame_time;
+            if (tile->magnetic_remaining <= 0.0f) {
+                tile->magnetic_remaining = 0.0f;
+                tile->effects &= ~((unsigned int)EFFECT_MAGNETIC);
+            }
+        }
+    }
 }
 
 static void shuffle_board(SimulationState *state)
@@ -349,18 +366,15 @@ static void shuffle_board(SimulationState *state)
                 continue;
             }
 
-            candidates[candidate_count] = direction;
-            candidate_count++;
+            candidates[candidate_count++] = direction;
         }
 
-        /* Do not stall if avoiding the immediate reverse removed every move. */
         if (candidate_count == 0) {
             for (i = 0; i < 4; ++i) {
                 uint8_t source_index;
                 if (find_source_index(state, directions[i], &source_index) &&
                     swap_is_reversible(state, directions[i], source_index)) {
-                    candidates[candidate_count] = directions[i];
-                    candidate_count++;
+                    candidates[candidate_count++] = directions[i];
                 }
             }
         }
@@ -373,9 +387,6 @@ static void shuffle_board(SimulationState *state)
 
             if (find_source_index(state, chosen, &source_index) &&
                 swap_is_reversible(state, chosen, source_index)) {
-                /* Shuffle moves are ordinary reversible exchanges. Frozen
-                   tiles are allowed to move here; the player must thaw one
-                   on its first reverse-path attempt. */
                 (void)apply_swap(state, source_index, NULL);
                 previous = chosen;
             }
@@ -395,26 +406,25 @@ void sim_begin_match(SimulationState *state, uint64_t seed, EventQueue *events)
     state->seed = seed;
     rng_seed(&state->rng, seed, 1u);
 
-    /* Default every numbered tile to NORMAL. Metadata is indexed by identity. */
     for (i = 1; i < TOTAL_TILES; ++i) {
-        state->tile_type[i] = TILE_NORMAL;
-        state->tile_flags[i] = 0u;
+        state->tiles[i].type = TILE_PLAYER;
     }
 
-    state->tile_type[FROZEN_TILE_VALUE] = TILE_FROZEN;
-    state->tile_type[MAGNETIC_TILE_VALUE] = TILE_MAGNETIC;
-    state->tile_flags[FROZEN_TILE_VALUE] = 0u; /* Frozen starts locked. */
+    /* Preserve the project's existing alternate tile appearances. These IDs
+       define base types only; neither ID is reserved for a temporary effect. */
+    if (TOTAL_TILES > 8) {
+        state->tiles[5].type = TILE_GRASS;
+        state->tiles[8].type = TILE_ROCK;
+    }
 
     for (i = 0; i < TOTAL_TILES - 1; ++i) {
         state->board[i] = (uint8_t)(i + 1);
     }
-
     state->board[TOTAL_TILES - 1] = 0u;
     state->empty_index = (uint8_t)(TOTAL_TILES - 1);
 
     shuffle_board(state);
 
-    /* Extremely unlikely, but guarantee that the opening board is not solved. */
     if (sim_check_solved(state)) {
         int direction_index;
         for (direction_index = 0; direction_index < 4; ++direction_index) {

@@ -1,84 +1,50 @@
-# 15-puzzle: ID + SoA tile data implementation
+# 15-puzzle: type dispatch and temporary tile effects
 
-This bundle implements the third design discussed in the conversation:
+## Data model
 
-- `board[cell]` stores only a tile identity (`0` means empty).
-- `tile_type[tile_id]` stores the tile's type.
-- `tile_flags[tile_id]` stores mutable per-tile state.
+- `board[cell]` stores a tile identity (`0` is the empty cell).
+- `tiles[tile_id]` stores the tile's permanent base type and temporary effects.
+- Tile metadata is indexed by tile identity, never by board position.
 
-Metadata arrays are indexed by **tile identity**, never by board position.
+## Base types and dispatch
 
-## Tile rules implemented
+`TileType` currently defines `PLAYER`, `GRASS`, and `ROCK`. `tile_behaviors.c`
+contains a static behavior table indexed by `TileType`. Each entry supplies
+movement and remote-source callbacks. The three types currently share the same
+sliding rules; their callbacks are separate so their behavior can be changed
+independently later.
 
-### Normal
+The initial setup preserves the previous visual assignment: tile 5 uses the
+grass texture and tile 8 uses the rock texture. These are base-type assignments
+only; neither tile ID is reserved for an effect.
 
-Moves one cell into the empty position, using the existing directional input model.
+## Temporary effects
 
-### Frozen
+Effects are independent of base type:
 
-The first attempt to move a locked frozen tile unlocks it without moving it. The next attempt slides it normally. Unlocking does not increment `move_count`; that counter continues to count board slides.
+- `EFFECT_FROZEN`: prevents the tile from moving while active.
+- `EFFECT_MAGNETIC`: allows the tile to exchange positions with the empty cell
+  anywhere along the same row or column. Intervening tiles remain in place.
+- When both are active, frozen takes precedence until it expires.
 
-### Magnetic
+Apply an effect from the game rule that grants it:
 
-A magnetic tile can exchange positions with the empty cell anywhere in the same row or column. It may pass over intervening tiles, which remain in place. When a magnetic tile is on the selected directional ray, it takes priority over the adjacent tile.
-
-This exchange is reversible: the opposite direction returns the magnetic tile to its prior location. The simulation also checks ordinary moves before accepting them; it rejects a move if the reverse directional input would be intercepted by a magnetic tile and therefore would not restore the board. The shuffle uses the same reversible-move check. These checks prevent the special tile from creating accidental dead ends.
-
-This is a deliberate refinement of the earlier chain-pull idea. A chain-pull operation is not generally reversible, so using it in a random-walk shuffle could produce boards without a guaranteed route back to the goal.
-
-## Files
-
-Replace these files in your project:
-
-- `sim_types.h`
-- `events.h`, `events.c`
-- `simulation.h`, `simulation.c`
-- `app.c`
-- `render.c`
-
-Add this new file:
-
-- `tile_types.h`
-
-`game_types.h` matches the definitions you supplied: `GameMode`, `Direction`, and `GameInput`. You can keep your existing file or use the bundled copy.
-
-`config.h.example` documents the macros required by these files. Keep your existing `config.h`; make sure it defines `BOARD_SIZE`, `TOTAL_TILES`, `MAX_FRAME_TIME`, `TILE_ANIMATION_DURATION`, and `SHUFFLE_MOVE_COUNT` (as well as your existing window/FPS settings).
-
-The existing `animation.h` and `animation.c` can remain unchanged: the magnetic rule moves one tile, so the existing single-tile animation is sufficient. `app.h`, `render.h`, `rng.c`, `rng.h`, `input.c`, `input.h`, `main.c`, `debug.c`, `debug.h`, `log.c`, and `log.h` can also remain unchanged.
-
-## Default special tile identities
-
-`tile_types.h` assigns:
-
-- tile `5` = Frozen
-- tile `8` = Magnetic
-
-Change `FROZEN_TILE_VALUE` and `MAGNETIC_TILE_VALUE` there to choose different identities. The values must be distinct, nonzero, and less than `TOTAL_TILES`.
-
-## Build / test
-
-The game still requires your existing raylib build setup. The simulation tests do not require raylib. `tests/stubs/include` contains minimal headers used only to syntax-check the replacement `app.c` and `render.c`; do not add that directory to your actual game build's include path.
-
-From this directory, compile the simulation test with your project's `config.h`, `rng.c`, `events.c`, and these sources. For example:
-
-```sh
-cc -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Werror \
-  -I. -I/path/to/your/project \
-  tests/simulation_test.c simulation.c events.c rng.c \
-  -o simulation_test
-
-./simulation_test
-
-# Optional syntax check for the replacement app/render/simulation sources:
-./tests/check_replacement_syntax.sh
+```c
+sim_apply_effect(&app.sim, tile_value, EFFECT_FROZEN, 2.5f);
+sim_apply_effect(&app.sim, tile_value, EFFECT_MAGNETIC, 4.0f);
 ```
 
-If compiling this extracted bundle by itself, copy your real `config.h`, `rng.h`, and `rng.c` into the include/build path. `config.h.example` is a template, not an automatically included header.
+Callers can combine both bits in one call; each timer receives the supplied
+duration. `app_frame()` updates the timers while the match is playing. Pausing
+the game also pauses effect timers. When a timer reaches zero, its effect bit is
+cleared automatically.
 
-## Integration notes
+No keyboard binding or automatic effect trigger is included: the existing
+project has no power-up or collision event that determines when an effect
+should be granted. Call `sim_apply_effect()` from that game rule when it exists.
 
-1. `MoveResult` now has a `kind` member (`MOVE_KIND_UNLOCKED` or `MOVE_KIND_SLID`). `app.c` uses it to distinguish an unlock action from a visual slide.
-2. `EVT_TILE_UNLOCKED` is a new event type. Update any external event consumers if they assume the previous enum is exhaustive.
-3. Rendering reads `tile_type[value]` and `tile_flags[value]` to choose the tile style.
-4. The board representation remains `uint8_t board[TOTAL_TILES]`; moving a tile never moves its metadata arrays.
-5. The current animation structure remains single-tile because both Normal/Frozen slides and Magnetic exchanges move exactly one numbered tile.
+## Reversibility
+
+A magnetic tile takes priority on its selected directional ray. Before a move
+is accepted, the simulation checks that the opposite directional input would
+restore the previous board. The shuffle uses the same reversible-move check.

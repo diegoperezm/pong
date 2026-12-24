@@ -1,0 +1,1578 @@
+===== src/README.md =====
+# 15-puzzle: ID + SoA tile data implementation
+
+This bundle implements the third design discussed in the conversation:
+
+- `board[cell]` stores only a tile identity (`0` means empty).
+- `tile_type[tile_id]` stores the tile's type.
+- `tile_flags[tile_id]` stores mutable per-tile state.
+
+Metadata arrays are indexed by **tile identity**, never by board position.
+
+## Tile rules implemented
+
+### Normal
+
+Moves one cell into the empty position, using the existing directional input model.
+
+### Frozen
+
+The first attempt to move a locked frozen tile unlocks it without moving it. The next attempt slides it normally. Unlocking does not increment `move_count`; that counter continues to count board slides.
+
+### Magnetic
+
+A magnetic tile can exchange positions with the empty cell anywhere in the same row or column. It may pass over intervening tiles, which remain in place. When a magnetic tile is on the selected directional ray, it takes priority over the adjacent tile.
+
+This exchange is reversible: the opposite direction returns the magnetic tile to its prior location. The simulation also checks ordinary moves before accepting them; it rejects a move if the reverse directional input would be intercepted by a magnetic tile and therefore would not restore the board. The shuffle uses the same reversible-move check. These checks prevent the special tile from creating accidental dead ends.
+
+This is a deliberate refinement of the earlier chain-pull idea. A chain-pull operation is not generally reversible, so using it in a random-walk shuffle could produce boards without a guaranteed route back to the goal.
+
+## Files
+
+Replace these files in your project:
+
+- `sim_types.h`
+- `events.h`, `events.c`
+- `simulation.h`, `simulation.c`
+- `app.c`
+- `render.c`
+
+Add this new file:
+
+- `tile_types.h`
+
+`game_types.h` matches the definitions you supplied: `GameMode`, `Direction`, and `GameInput`. You can keep your existing file or use the bundled copy.
+
+`config.h.example` documents the macros required by these files. Keep your existing `config.h`; make sure it defines `BOARD_SIZE`, `TOTAL_TILES`, `MAX_FRAME_TIME`, `TILE_ANIMATION_DURATION`, and `SHUFFLE_MOVE_COUNT` (as well as your existing window/FPS settings).
+
+The existing `animation.h` and `animation.c` can remain unchanged: the magnetic rule moves one tile, so the existing single-tile animation is sufficient. `app.h`, `render.h`, `rng.c`, `rng.h`, `input.c`, `input.h`, `main.c`, `debug.c`, `debug.h`, `log.c`, and `log.h` can also remain unchanged.
+
+## Default special tile identities
+
+`tile_types.h` assigns:
+
+- tile `5` = Frozen
+- tile `8` = Magnetic
+
+Change `FROZEN_TILE_VALUE` and `MAGNETIC_TILE_VALUE` there to choose different identities. The values must be distinct, nonzero, and less than `TOTAL_TILES`.
+
+## Build / test
+
+The game still requires your existing raylib build setup. The simulation tests do not require raylib. `tests/stubs/include` contains minimal headers used only to syntax-check the replacement `app.c` and `render.c`; do not add that directory to your actual game build's include path.
+
+From this directory, compile the simulation test with your project's `config.h`, `rng.c`, `events.c`, and these sources. For example:
+
+```sh
+cc -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Werror \
+  -I. -I/path/to/your/project \
+  tests/simulation_test.c simulation.c events.c rng.c \
+  -o simulation_test
+
+./simulation_test
+
+# Optional syntax check for the replacement app/render/simulation sources:
+./tests/check_replacement_syntax.sh
+```
+
+If compiling this extracted bundle by itself, copy your real `config.h`, `rng.h`, and `rng.c` into the include/build path. `config.h.example` is a template, not an automatically included header.
+
+## Integration notes
+
+1. `MoveResult` now has a `kind` member (`MOVE_KIND_UNLOCKED` or `MOVE_KIND_SLID`). `app.c` uses it to distinguish an unlock action from a visual slide.
+2. `EVT_TILE_UNLOCKED` is a new event type. Update any external event consumers if they assume the previous enum is exhaustive.
+3. Rendering reads `tile_type[value]` and `tile_flags[value]` to choose the tile style.
+4. The board representation remains `uint8_t board[TOTAL_TILES]`; moving a tile never moves its metadata arrays.
+5. The current animation structure remains single-tile because both Normal/Frozen slides and Magnetic exchanges move exactly one numbered tile.
+
+===== src/events.c =====
+#include "events.h"
+
+#define RING_MASK (EVENT_RING_CAPACITY - 1u)
+
+void event_queue_clear(EventQueue *queue)
+{
+    if (queue) {
+        queue->head = 0;
+    }
+}
+
+void event_queue_push(EventQueue *queue, const SimEvent *event)
+{
+    if (!queue || !event) {
+        return;
+    }
+
+    queue->events[queue->head & RING_MASK] = *event;
+    queue->head++;
+}
+
+uint64_t event_queue_total(const EventQueue *queue)
+{
+    return queue ? queue->head : 0;
+}
+
+bool event_queue_recent(const EventQueue *queue, uint32_t back, SimEvent *out)
+{
+    uint64_t available;
+
+    if (!queue || !out) {
+        return false;
+    }
+
+    available = queue->head < EVENT_RING_CAPACITY
+        ? queue->head
+        : EVENT_RING_CAPACITY;
+
+    if ((uint64_t)back >= available) {
+        return false;
+    }
+
+    *out = queue->events[(queue->head - 1u - back) & RING_MASK];
+    return true;
+}
+
+void event_cursor_sync(const EventQueue *queue, EventCursor *cursor)
+{
+    if (!cursor) {
+        return;
+    }
+
+    cursor->next = queue ? queue->head : 0;
+    cursor->lost = 0;
+}
+
+bool event_cursor_read(const EventQueue *queue, EventCursor *cursor, SimEvent *out)
+{
+    uint64_t oldest;
+
+    if (!queue || !cursor || !out) {
+        return false;
+    }
+
+    if (cursor->next > queue->head) {
+        cursor->next = queue->head;
+    }
+
+    oldest = queue->head > EVENT_RING_CAPACITY
+        ? queue->head - EVENT_RING_CAPACITY
+        : 0;
+
+    if (cursor->next < oldest) {
+        cursor->lost += (uint32_t)(oldest - cursor->next);
+        cursor->next = oldest;
+    }
+
+    if (cursor->next >= queue->head) {
+        return false;
+    }
+
+    *out = queue->events[cursor->next & RING_MASK];
+    cursor->next++;
+    return true;
+}
+
+const char *event_type_name(EventType type)
+{
+    switch (type) {
+        case EVT_MATCH_STARTED: return "MATCH_START";
+        case EVT_TILE_SLID:     return "TILE_SLID";
+        case EVT_TILE_UNLOCKED: return "TILE_UNLOCKED";
+        case EVT_MATCH_ENDED:   return "MATCH_END";
+        default:                return "NONE";
+    }
+}
+
+===== src/config.h.example =====
+#ifndef CONFIG_H
+#define CONFIG_H
+
+/* Copy/merge these definitions into your existing config.h as needed. */
+#define BOARD_SIZE 4
+#define TOTAL_TILES (BOARD_SIZE * BOARD_SIZE)
+
+#define SCREEN_WIDTH 800
+#define SCREEN_HEIGHT 600
+#define TARGET_FPS 60
+
+#define MAX_FRAME_TIME 0.10f
+#define TILE_ANIMATION_DURATION 0.16f
+#define SHUFFLE_MOVE_COUNT 300
+
+#endif
+
+===== src/events.h =====
+#ifndef EVENTS_H
+#define EVENTS_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define EVENT_RING_CAPACITY 256u
+
+#if (EVENT_RING_CAPACITY & (EVENT_RING_CAPACITY - 1u)) != 0
+#error "EVENT_RING_CAPACITY must be a power of two"
+#endif
+
+typedef enum {
+    EVT_NONE = 0,
+    EVT_MATCH_STARTED,
+    EVT_TILE_SLID,
+    EVT_TILE_UNLOCKED,
+    EVT_MATCH_ENDED
+} EventType;
+
+typedef struct {
+    uint32_t move_count;
+    EventType type;
+    uint8_t tile_value;
+    uint8_t from_index;
+    uint8_t to_index;
+} SimEvent;
+
+typedef struct {
+    SimEvent events[EVENT_RING_CAPACITY];
+    uint64_t head;
+} EventQueue;
+
+typedef struct {
+    uint64_t next;
+    uint32_t lost;
+} EventCursor;
+
+void event_queue_clear(EventQueue *queue);
+void event_queue_push(EventQueue *queue, const SimEvent *event);
+uint64_t event_queue_total(const EventQueue *queue);
+bool event_queue_recent(const EventQueue *queue, uint32_t back, SimEvent *out);
+void event_cursor_sync(const EventQueue *queue, EventCursor *cursor);
+bool event_cursor_read(const EventQueue *queue, EventCursor *cursor, SimEvent *out);
+const char *event_type_name(EventType type);
+
+#endif
+
+===== src/tile_types.h =====
+#ifndef TILE_TYPES_H
+#define TILE_TYPES_H
+
+#include <stdint.h>
+
+/* Store the type code in one byte rather than relying on enum storage size. */
+typedef uint8_t TileType;
+enum {
+    TILE_PLAYER = 0,
+    TILE_GRASS,
+    TILE_ROCK,
+};
+
+/* Temporary effects */
+
+typedef enum {
+  EFFECT_NONE     = 0u,
+  EFFECT_FROZEN   = 1u << 0,
+  EFFECT_MAGNETIC = 1u << 1
+} TileEffects;
+
+/* Tile data */
+
+typedef struct {
+  TileType     type;
+  unsigned int effects; 
+  float        frozen_remaining;
+  float        magnetic_remaining;
+} Tile;
+
+
+/*
+// Mutable per-tile flags. Index these arrays by tile value, never board cell.
+#define TILE_FLAG_UNLOCKED ((uint8_t)0x01u)
+
+//  Special tile identities for the default 4x4 puzzle. 
+#define FROZEN_TILE_VALUE   5u
+#define MAGNETIC_TILE_VALUE 8u
+*/
+
+const char *tile_type_name(TileType type);
+
+#endif
+
+===== src/simulation.c =====
+#include "simulation.h"
+
+#include "config.h"
+#include "rng.h"
+#include "tile_types.h"
+
+#include <assert.h>
+#include <string.h>
+
+static bool direction_delta(Direction direction, int *dr, int *dc)
+{
+    if (!dr || !dc) {
+        return false;
+    }
+
+    switch (direction) {
+        case DIR_UP:    *dr = -1; *dc =  0; return true;
+        case DIR_DOWN:  *dr =  1; *dc =  0; return true;
+        case DIR_LEFT:  *dr =  0; *dc = -1; return true;
+        case DIR_RIGHT: *dr =  0; *dc =  1; return true;
+        default: return false;
+    }
+}
+
+static Direction opposite_direction(Direction direction)
+{
+    switch (direction) {
+        case DIR_UP:    return DIR_DOWN;
+        case DIR_DOWN:  return DIR_UP;
+        case DIR_LEFT:  return DIR_RIGHT;
+        case DIR_RIGHT: return DIR_LEFT;
+        default:        return DIR_NONE;
+    }
+}
+
+const char *tile_type_name(TileType type)
+{
+    switch (type) {
+        case TILE_NORMAL:   return "NORMAL";
+        case TILE_FROZEN:   return "FROZEN";
+        case TILE_MAGNETIC: return "MAGNETIC";
+        case TILE_EMPTY:    return "EMPTY";
+        default:            return "INVALID";
+    }
+}
+
+static bool position_in_bounds(int row, int col)
+{
+    return row >= 0 && row < BOARD_SIZE && col >= 0 && col < BOARD_SIZE;
+}
+
+/*
+ * Direction is the direction in which a tile travels toward the empty cell.
+ *
+ * Normal/frozen tiles must be adjacent to the empty cell.
+ * A magnetic tile may exchange positions with the empty cell anywhere along
+ * the same row or column. Intervening tiles are not moved. This is deliberately
+ * a reversible operation: applying the opposite direction moves the magnet
+ * back to its previous position.
+ *
+ * If a magnetic tile exists on the selected ray, it takes priority over the
+ * adjacent ordinary tile. This makes the four directional inputs unambiguous.
+ */
+static bool find_source_index(const SimulationState *state, Direction direction,
+                              uint8_t *source_index)
+{
+    int dr = 0;
+    int dc = 0;
+    int empty_row;
+    int empty_col;
+    int row;
+    int col;
+    int adjacent_row;
+    int adjacent_col;
+
+    if (!state || !source_index ||
+        !direction_delta(direction, &dr, &dc)) {
+        return false;
+    }
+
+    empty_row = (int)state->empty_index / BOARD_SIZE;
+    empty_col = (int)state->empty_index % BOARD_SIZE;
+
+    /* First search the entire ray for a magnetic tile. */
+    row = empty_row - dr;
+    col = empty_col - dc;
+
+    while (position_in_bounds(row, col)) {
+        uint8_t index = (uint8_t)(row * BOARD_SIZE + col);
+        uint8_t value = state->board[index];
+
+        if (value != 0u && value < TOTAL_TILES &&
+            state->tile_type[value] == TILE_MAGNETIC) {
+            *source_index = index;
+            return true;
+        }
+
+        row -= dr;
+        col -= dc;
+    }
+
+    /* No magnet on this ray: only the immediately adjacent tile can move. */
+    adjacent_row = empty_row - dr;
+    adjacent_col = empty_col - dc;
+
+    if (!position_in_bounds(adjacent_row, adjacent_col)) {
+        return false;
+    }
+
+    *source_index = (uint8_t)(adjacent_row * BOARD_SIZE + adjacent_col);
+    return state->board[*source_index] != 0u;
+}
+
+static bool swap_is_reversible(const SimulationState *state, Direction direction,
+                               uint8_t source_index);
+
+static bool source_can_slide(const SimulationState *state, Direction direction,
+                             uint8_t source_index)
+{
+    SimulationState probe;
+    uint8_t         tile_value;
+
+    if (!state || source_index >= TOTAL_TILES) {
+        return false;
+    }
+
+    tile_value = state->board[source_index];
+    if (tile_value == 0u || tile_value >= TOTAL_TILES) {
+        return false;
+    }
+
+    probe = *state;
+    if (probe.tile_type[tile_value] == TILE_FROZEN) {
+        probe.tile_flags[tile_value] |= TILE_FLAG_UNLOCKED;
+    }
+
+    return swap_is_reversible(&probe, direction, source_index);
+}
+
+bool sim_can_move(const SimulationState *state, Direction direction)
+{
+    uint8_t source_index;
+
+    if (!state || state->match_over || state->is_solved) {
+        return false;
+    }
+
+    return find_source_index(state, direction, &source_index) &&
+           source_can_slide(state, direction, source_index);
+}
+
+/*
+ * Performs the board exchange only. It does not enforce frozen-tile rules,
+ * count moves, emit events, or update win state. Shuffle uses this low-level
+ * operation to construct a state reachable through reversible board moves.
+ */
+static bool apply_swap(SimulationState *state, uint8_t source_index,
+                       MoveResult *result)
+{
+    uint8_t destination_index;
+    uint8_t tile_value;
+
+    if (!state || source_index >= TOTAL_TILES ||
+        state->empty_index >= TOTAL_TILES) {
+        return false;
+    }
+
+    destination_index = state->empty_index;
+    tile_value        = state->board[source_index];
+
+    if (tile_value == 0u || tile_value >= TOTAL_TILES) {
+        return false;
+    }
+
+    assert(state->board[destination_index] == 0u);
+
+    state->board[destination_index] = tile_value;
+    state->board[source_index] = 0u;
+    state->empty_index = source_index;
+
+    if (result) {
+        result->kind       = MOVE_KIND_SLID;
+        result->tile_value = tile_value;
+        result->from_index = source_index;
+        result->to_index   = destination_index;
+    }
+
+    return true;
+}
+
+/*
+ * Reject a board exchange if the opposite directional input would resolve to
+ * a different tile (for example, a magnetic tile intercepting the reverse ray).
+ * This keeps every accepted slide reversible and prevents the special tile
+ * from creating accidental dead ends.
+ */
+static bool swap_is_reversible(const SimulationState *state, Direction direction,
+                               uint8_t source_index)
+{
+    SimulationState probe;
+    uint8_t         destination_index;
+    uint8_t         reverse_source;
+
+    if (!state) {
+        return false;
+    }
+
+    probe = *state;
+    destination_index = probe.empty_index;
+
+    if (!apply_swap(&probe, source_index, NULL)) {
+        return false;
+    }
+
+    return find_source_index(&probe, opposite_direction(direction),
+                             &reverse_source) &&
+           reverse_source == destination_index;
+}
+
+bool sim_check_solved(const SimulationState *state)
+{
+    int i;
+
+    if (!state) {
+        return false;
+    }
+
+    for (i = 0; i < TOTAL_TILES - 1; ++i) {
+        if (state->board[i] != (uint8_t)(i + 1)) {
+            return false;
+        }
+    }
+
+    return state->board[TOTAL_TILES - 1] == 0u;
+}
+
+static void push_event(EventQueue *events, EventType type,
+                       uint32_t move_count, uint8_t tile_value,
+                       uint8_t from_index, uint8_t to_index)
+{
+    SimEvent event;
+
+    if (!events) {
+        return;
+    }
+
+    event.move_count = move_count;
+    event.type = type;
+    event.tile_value = tile_value;
+    event.from_index = from_index;
+    event.to_index = to_index;
+    event_queue_push(events, &event);
+}
+
+bool sim_move(SimulationState *state, Direction direction, MoveResult *result,
+              EventQueue *events)
+{
+    uint8_t source_index;
+    uint8_t tile_value;
+    MoveResult move = {0};
+
+    if (result) {
+        *result = move;
+    }
+
+    if (!state || state->match_over || state->is_solved ||
+        !find_source_index(state, direction, &source_index)) {
+        return false;
+    }
+
+    tile_value = state->board[source_index];
+    if (tile_value == 0u || tile_value >= TOTAL_TILES) {
+        return false;
+    }
+
+    /* A locked frozen tile consumes one input to thaw, but does not slide. */
+    if (state->tile_type[tile_value] == TILE_FROZEN &&
+        (state->tile_flags[tile_value] & TILE_FLAG_UNLOCKED) == 0u) {
+        if (!source_can_slide(state, direction, source_index)) {
+            return false;
+        }
+
+        state->tile_flags[tile_value] |= TILE_FLAG_UNLOCKED;
+
+        move.kind       = MOVE_KIND_UNLOCKED;
+        move.tile_value = tile_value;
+        move.from_index = source_index;
+        move.to_index   = source_index;
+
+        if (result) {
+            *result = move;
+        }
+
+        push_event(events, EVT_TILE_UNLOCKED, state->move_count,
+                   tile_value, source_index, source_index);
+        return true;
+    }
+
+    if (!swap_is_reversible(state, direction, source_index)) {
+        return false;
+    }
+
+    if (!apply_swap(state, source_index, &move)) {
+        return false;
+    }
+
+    state->move_count++;
+    state->is_solved  = sim_check_solved(state);
+    state->match_over = state->is_solved;
+
+    if (result) {
+        *result = move;
+    }
+
+    push_event(events, EVT_TILE_SLID, state->move_count,
+               move.tile_value, move.from_index, move.to_index);
+
+    if (state->match_over) {
+        push_event(events, EVT_MATCH_ENDED, state->move_count,
+                   move.tile_value, move.from_index, move.to_index);
+    }
+
+    return true;
+}
+
+static void shuffle_board(SimulationState *state)
+{
+    static const Direction directions[4] = {
+        DIR_UP, DIR_DOWN, DIR_LEFT, DIR_RIGHT
+    };
+    Direction previous = DIR_NONE;
+    int step;
+
+    for (step = 0; step < SHUFFLE_MOVE_COUNT; ++step) {
+        Direction candidates[4];
+        int candidate_count = 0;
+        int i;
+
+        for (i = 0; i < 4; ++i) {
+            uint8_t source_index;
+            Direction direction = directions[i];
+
+            if (!find_source_index(state, direction, &source_index) ||
+                !swap_is_reversible(state, direction, source_index)) {
+                continue;
+            }
+
+            if (direction == opposite_direction(previous)) {
+                continue;
+            }
+
+            candidates[candidate_count] = direction;
+            candidate_count++;
+        }
+
+        /* Do not stall if avoiding the immediate reverse removed every move. */
+        if (candidate_count == 0) {
+            for (i = 0; i < 4; ++i) {
+                uint8_t source_index;
+                if (find_source_index(state, directions[i], &source_index) &&
+                    swap_is_reversible(state, directions[i], source_index)) {
+                    candidates[candidate_count] = directions[i];
+                    candidate_count++;
+                }
+            }
+        }
+
+        if (candidate_count > 0) {
+            uint32_t selected = rng_range(
+                &state->rng, 0u, (uint32_t)candidate_count - 1u);
+            Direction chosen = candidates[selected];
+            uint8_t source_index;
+
+            if (find_source_index(state, chosen, &source_index) &&
+                swap_is_reversible(state, chosen, source_index)) {
+                /* Shuffle moves are ordinary reversible exchanges. Frozen
+                   tiles are allowed to move here; the player must thaw one
+                   on its first reverse-path attempt. */
+                (void)apply_swap(state, source_index, NULL);
+                previous = chosen;
+            }
+        }
+    }
+}
+
+void sim_begin_match(SimulationState *state, uint64_t seed, EventQueue *events)
+{
+    int i;
+
+    if (!state) {
+        return;
+    }
+
+    memset(state, 0, sizeof(*state));
+    state->seed = seed;
+    rng_seed(&state->rng, seed, 1u);
+
+    /* Default every numbered tile to NORMAL. Metadata is indexed by identity. */
+    for (i = 1; i < TOTAL_TILES; ++i) {
+        state->tile_type[i] = TILE_NORMAL;
+        state->tile_flags[i] = 0u;
+    }
+
+    state->tile_type[FROZEN_TILE_VALUE] = TILE_FROZEN;
+    state->tile_type[MAGNETIC_TILE_VALUE] = TILE_MAGNETIC;
+    state->tile_flags[FROZEN_TILE_VALUE] = 0u; /* Frozen starts locked. */
+
+    for (i = 0; i < TOTAL_TILES - 1; ++i) {
+        state->board[i] = (uint8_t)(i + 1);
+    }
+
+    state->board[TOTAL_TILES - 1] = 0u;
+    state->empty_index = (uint8_t)(TOTAL_TILES - 1);
+
+    shuffle_board(state);
+
+    /* Extremely unlikely, but guarantee that the opening board is not solved. */
+    if (sim_check_solved(state)) {
+        int direction_index;
+        for (direction_index = 0; direction_index < 4; ++direction_index) {
+            uint8_t source_index;
+            if (find_source_index(state, (Direction)(direction_index + 1),
+                                  &source_index)) {
+                (void)apply_swap(state, source_index, NULL);
+                break;
+            }
+        }
+    }
+
+    state->move_count = 0u;
+    state->is_solved = false;
+    state->match_over = false;
+
+    push_event(events, EVT_MATCH_STARTED, 0u, 0u, 0u, 0u);
+}
+
+void sim_shutdown(SimulationState *state)
+{
+    if (state) {
+        memset(state, 0, sizeof(*state));
+    }
+}
+
+===== src/sim_types.h =====
+#ifndef SIM_TYPES_H
+#define SIM_TYPES_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "config.h"
+#include "rng.h"
+#include "tile_types.h"
+
+#if TOTAL_TILES > 256
+#error "uint8_t tile IDs and board indices support at most 256 cells"
+#endif
+
+#if FROZEN_TILE_VALUE == 0 || FROZEN_TILE_VALUE >= TOTAL_TILES
+#error "FROZEN_TILE_VALUE must identify a numbered tile on the board"
+#endif
+
+#if MAGNETIC_TILE_VALUE == 0 || MAGNETIC_TILE_VALUE >= TOTAL_TILES
+#error "MAGNETIC_TILE_VALUE must identify a numbered tile on the board"
+#endif
+
+#if FROZEN_TILE_VALUE == MAGNETIC_TILE_VALUE
+#error "Frozen and magnetic tile identities must be different"
+#endif
+
+/* The result of one accepted player action. Unlocking is not a board move. */
+typedef enum {
+    MOVE_KIND_NONE = 0,
+    MOVE_KIND_UNLOCKED,
+    MOVE_KIND_SLID
+} MoveKind;
+
+typedef struct {
+    /* Position -> tile identity. Zero represents the empty cell. */
+    uint8_t board[TOTAL_TILES];
+
+    /* Tile identity -> configuration and mutable state. Index zero is unused. */
+    TileType tile_type[TOTAL_TILES];
+    uint8_t  tile_flags[TOTAL_TILES];
+
+    uint8_t  empty_index;
+    uint32_t move_count;
+    uint64_t seed;
+    Rng      rng;
+    bool     is_solved;
+    bool     match_over;
+} SimulationState;
+
+typedef struct {
+    MoveKind kind;
+    uint8_t  tile_value;
+    uint8_t  from_index;
+    uint8_t  to_index;
+} MoveResult;
+
+#endif
+
+===== src/render.h =====
+#ifndef RENDER_H
+#define RENDER_H
+
+#include "app.h"
+#include "game_assets.h"
+
+void render_frame(const AppView *view, const GameAssets *assets);
+
+#endif
+
+===== src/rng.c =====
+#include "rng.h"
+uint64_t rng_splitmix64(uint64_t x)
+{
+    x += 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+void rng_seed(Rng *rng, uint64_t seed, uint64_t stream)
+{
+    uint64_t initial = rng_splitmix64(seed + stream * 0x9e3779b97f4a7c15ULL);
+    rng->state = initial == 0ULL ? 0x123456789ABCDEFULL : initial;
+}
+uint64_t rng_next_u64(Rng *rng)
+{
+    uint64_t x = rng->state;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    rng->state = x;
+    return x * 0x2545f4914f6cdd1dULL;
+}
+uint32_t rng_range(Rng *rng, uint32_t min, uint32_t max)
+{
+    if (min >= max) return min;
+    return min + (uint32_t)(rng_next_u64(rng) % ((uint64_t)max - min + 1ULL));
+}
+
+===== src/log.c =====
+#include "log.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+
+static uint32_t enabled_categories;
+
+#define LOG_CATEGORY_NAME(category, name) [category] = name,
+static const char *log_category_names[LOG_COUNT] = {
+    LOG_CATEGORIES(LOG_CATEGORY_NAME)
+};
+#undef LOG_CATEGORY_NAME
+
+void log_init(void) { enabled_categories = 0; }
+
+void log_enable(LogCategory category)
+{
+    if ((unsigned)category < LOG_COUNT && (unsigned)category < 32u)
+        enabled_categories |= (1u << (unsigned)category);
+}
+
+void log_disable(LogCategory category)
+{
+    if ((unsigned)category < LOG_COUNT && (unsigned)category < 32u)
+        enabled_categories &= ~(1u << (unsigned)category);
+}
+
+int log_is_enabled(LogCategory category)
+{
+    if ((unsigned)category >= LOG_COUNT || (unsigned)category >= 32u) return 0;
+    return (enabled_categories & (1u << (unsigned)category)) != 0;
+}
+
+void log_message(LogCategory category, const char *file, int line,
+                 const char *format, ...)
+{
+    va_list args;
+    if ((unsigned)category >= LOG_COUNT || !log_is_enabled(category)) return;
+
+    printf("[%s] %s:%d: ", log_category_names[category], file, line);
+    va_start(args, format);
+    vprintf(format, args);
+    va_end(args);
+    putchar('\n');
+    fflush(stdout);
+}
+
+===== src/app.h =====
+#ifndef APP_H
+#define APP_H
+
+#include <stdint.h>
+#include "animation.h"
+#include "events.h"
+#include "game_types.h"
+#include "sim_types.h"
+
+typedef struct {
+    GameMode mode;
+    SimulationState sim;
+    TileAnimation animation;
+    EventQueue events;
+    uint64_t base_seed;
+    uint32_t match_counter;
+    char status[96];
+    bool quit_requested;
+} App;
+
+typedef struct {
+    GameMode mode;
+    const    SimulationState *sim;
+    const    TileAnimation *animation;
+    const    char *status;
+} AppView;
+
+void app_init(App *app, uint64_t base_seed);
+void app_shutdown(App *app);
+void app_frame(App *app, const GameInput *input, float frame_time);
+AppView app_view(const App *app);
+
+#endif
+
+===== src/simulation.h =====
+#ifndef SIMULATION_H
+#define SIMULATION_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "events.h"
+#include "game_types.h"
+#include "sim_types.h"
+
+void sim_begin_match(SimulationState *state, uint64_t seed, EventQueue *events);
+bool sim_can_move(const SimulationState *state, Direction direction);
+bool sim_move(SimulationState *state, Direction direction, MoveResult *result,
+              EventQueue *events);
+bool sim_check_solved(const SimulationState *state);
+void sim_shutdown(SimulationState *state);
+
+#endif
+
+===== src/config.h =====
+#ifndef CONFIG_H
+#define CONFIG_H
+
+#define BOARD_SIZE 4
+#define TOTAL_TILES (BOARD_SIZE * BOARD_SIZE)
+#define SHUFFLE_MOVE_COUNT 250
+
+#define SCREEN_WIDTH            960
+#define SCREEN_HEIGHT           720
+#define TARGET_FPS              60
+#define MAX_FRAME_TIME          0.10f
+#define TILE_ANIMATION_DURATION 0.14f
+
+#endif
+
+===== src/render.c =====
+#include "render.h"
+
+#include "config.h"
+#include "raylib.h"
+#include "tile_types.h"
+
+#include <stddef.h>
+
+#define TILE_SIZE 88
+#define TILE_GAP 8
+#define BOARD_PIXEL_SIZE (BOARD_SIZE * (TILE_SIZE + TILE_GAP) - TILE_GAP)
+#define BOARD_OFFSET_X ((SCREEN_WIDTH - BOARD_PIXEL_SIZE) / 2)
+#define BOARD_OFFSET_Y ((SCREEN_HEIGHT - BOARD_PIXEL_SIZE) / 2 + 18)
+
+static const Color COLOR_BACKGROUND = { 18, 20, 27, 255 };
+static const Color COLOR_PANEL = { 32, 36, 47, 255 };
+static const Color COLOR_TEXT = { 235, 238, 244, 255 };
+
+static float lerp(float a, float b, float t)
+{
+    return a + (b - a) * t;
+}
+
+static void draw_centered(const char *text, int y, int font_size, Color color)
+{
+    int width = MeasureText(text, font_size);
+    DrawText(text, (SCREEN_WIDTH - width) / 2, y, font_size, color);
+}
+
+static void draw_title(void)
+{
+    draw_centered("15-PUZZLE", 145, 48, COLOR_TEXT);
+    draw_centered("DISCRETE LOGIC / SPECIAL TILES", 206, 18, LIGHTGRAY);
+    draw_centered("PRESS ENTER OR SPACE", 290, 22, YELLOW);
+    draw_centered("Arrow keys or WASD to move", 336, 18, COLOR_TEXT);
+    draw_centered("ICE: unlock first     MAGNET: move along a row or column",
+                  374, 15, LIGHTGRAY);
+}
+
+static void draw_tile(const SimulationState *sim, 
+                      uint8_t value,
+                      float row, 
+                      float col,
+                      const GameAssets *assets)
+{
+    int x = BOARD_OFFSET_X + (int)(col * (float)(TILE_SIZE + TILE_GAP));
+    int y = BOARD_OFFSET_Y + (int)(row * (float)(TILE_SIZE + TILE_GAP));
+
+    switch(sim->tile_type[value]){
+     case TILE_NORMAL:
+      DrawTexture(assets->player,x,y,WHITE);
+      break;
+     case TILE_FROZEN:
+      DrawTexture(assets->grass,x,y,WHITE);
+      break;
+     case TILE_MAGNETIC:
+       DrawTexture(assets->rock,x,y,WHITE);
+      break;
+    }
+}
+
+static void draw_board(const AppView *view, const GameAssets *assets)
+{
+    const SimulationState *sim       = view->sim;
+    const TileAnimation   *animation = view->animation;
+
+    DrawRectangle(BOARD_OFFSET_X - 14, BOARD_OFFSET_Y - 14,
+                  BOARD_PIXEL_SIZE + 28, BOARD_PIXEL_SIZE + 28, COLOR_PANEL);
+
+    DrawRectangleLines(BOARD_OFFSET_X - 14, BOARD_OFFSET_Y - 14,
+                       BOARD_PIXEL_SIZE + 28, BOARD_PIXEL_SIZE + 28, GRAY);
+
+    for (int i = 0; i < TOTAL_TILES; ++i) {
+        int row = i / BOARD_SIZE;
+        int col = i % BOARD_SIZE;
+        int x   = BOARD_OFFSET_X + col * (TILE_SIZE + TILE_GAP);
+        int y   = BOARD_OFFSET_Y + row * (TILE_SIZE + TILE_GAP);
+        DrawRectangle(x, y, TILE_SIZE, TILE_SIZE, Fade(BLACK, 0.35f));
+    }
+
+    for (int i = 0; i < TOTAL_TILES; ++i) {
+        uint8_t value = sim->board[i];
+        if (value == 0u) continue;
+        if (animation && animation->active && value == animation->tile_value) continue;
+
+        draw_tile(sim, value, (float)(i / BOARD_SIZE), (float)(i % BOARD_SIZE), assets);
+    }
+
+    if (animation && animation->active) {
+        float t        = animation_progress(animation);
+        float from_row = (float)(animation->from_index / BOARD_SIZE);
+        float from_col = (float)(animation->from_index % BOARD_SIZE);
+        float to_row   = (float)(animation->to_index   / BOARD_SIZE);
+        float to_col   = (float)(animation->to_index   % BOARD_SIZE);
+        draw_tile(sim, animation->tile_value,
+                  lerp(from_row, to_row, t),
+                  lerp(from_col, to_col, t),
+                  assets );
+    }
+
+    DrawText(TextFormat("MOVES  %u", sim->move_count), BOARD_OFFSET_X,
+             BOARD_OFFSET_Y - 43, 20, COLOR_TEXT);
+    DrawText("ARROWS / WASD: MOVE     P / ESC: PAUSE     F3: DEBUG",
+             BOARD_OFFSET_X, BOARD_OFFSET_Y + BOARD_PIXEL_SIZE + 29, 14, LIGHTGRAY);
+}
+
+static void draw_pause(void)
+{
+    DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.68f));
+    draw_centered("PAUSED", SCREEN_HEIGHT / 2 - 16, 34, COLOR_TEXT);
+    draw_centered("PRESS P OR ESC TO RESUME", SCREEN_HEIGHT / 2 + 28, 17, YELLOW);
+}
+
+static void draw_game_over(const AppView *view)
+{
+    DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.72f));
+    draw_centered("PUZZLE SOLVED!", SCREEN_HEIGHT / 2 - 54, 38, GREEN);
+    draw_centered(TextFormat("TOTAL MOVES: %u", view->sim->move_count),
+                  SCREEN_HEIGHT / 2 + 2, 22, COLOR_TEXT);
+    draw_centered("PRESS ENTER TO PLAY AGAIN", SCREEN_HEIGHT / 2 + 52, 18, YELLOW);
+}
+
+void render_frame(const AppView *view, const GameAssets *assets)
+{
+    if (!view) return;
+    ClearBackground(COLOR_BACKGROUND);
+
+    switch (view->mode) {
+        case GAME_TITLE:
+            draw_title();
+            break;
+        case GAME_PLAYING:
+            draw_board(view, assets);
+            break;
+        case GAME_PAUSED:
+            draw_board(view, assets);
+            draw_pause();
+            break;
+        case GAME_OVER:
+            draw_board(view, assets);
+            draw_game_over(view);
+            break;
+        default:
+            draw_centered("INVALID GAME STATE", SCREEN_HEIGHT / 2, 24, RED);
+            break;
+    }
+}
+
+===== src/debug.h =====
+#ifndef DEBUG_H
+#define DEBUG_H
+
+#include "app.h"
+
+typedef struct {
+    bool enabled;
+    float fps;
+    float frame_time;
+} DebugState;
+
+void debug_init(DebugState *debug);
+void debug_update(DebugState *debug, float raw_frame_time);
+void debug_draw(const DebugState *debug, const AppView *view, const EventQueue *events);
+
+#endif
+
+===== src/log.h =====
+#ifndef LOG_H
+#define LOG_H
+
+#include <stdint.h>
+
+#define LOG_CATEGORIES(X)              \
+    X(PUZZLE_LOG_GAME,       "GAME")   \
+    X(PUZZLE_LOG_SIMULATION, "SIM")    \
+    X(PUZZLE_LOG_RENDER,     "RENDER")
+
+#define LOG_CATEGORY_ENUM(category, name) category,
+typedef enum {
+    LOG_CATEGORIES(LOG_CATEGORY_ENUM)
+    LOG_COUNT
+} LogCategory;
+#undef LOG_CATEGORY_ENUM
+
+void log_init(void);
+void log_enable(LogCategory category);
+void log_disable(LogCategory category);
+int log_is_enabled(LogCategory category);
+void log_message(LogCategory category, const char *file, int line, const char *format, ...);
+
+#define LOG_GAME(...)       log_message(PUZZLE_LOG_GAME, __FILE__, __LINE__, __VA_ARGS__)
+#define LOG_SIMULATION(...) log_message(PUZZLE_LOG_SIMULATION, __FILE__, __LINE__, __VA_ARGS__)
+#define LOG_RENDER(...)     log_message(PUZZLE_LOG_RENDER, __FILE__, __LINE__, __VA_ARGS__)
+
+#endif
+
+===== src/animation.h =====
+#ifndef ANIMATION_H
+#define ANIMATION_H
+
+#include <stdbool.h>
+#include "sim_types.h"
+
+typedef struct {
+    bool active;
+    uint8_t tile_value;
+    uint8_t from_index;
+    uint8_t to_index;
+    float elapsed;
+    float duration;
+} TileAnimation;
+
+void animation_reset(TileAnimation *animation);
+void animation_start(TileAnimation *animation, const MoveResult *move, float duration);
+void animation_update(TileAnimation *animation, float frame_time);
+float animation_progress(const TileAnimation *animation);
+
+#endif
+
+===== src/app.c =====
+#include "app.h"
+
+#include "config.h"
+#include "log.h"
+#include "rng.h"
+#include "simulation.h"
+#include "tile_types.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static Direction input_direction(const GameInput *input)
+{
+    if (input->up) return DIR_UP;
+    if (input->down) return DIR_DOWN;
+    if (input->left) return DIR_LEFT;
+    if (input->right) return DIR_RIGHT;
+    return DIR_NONE;
+}
+
+static void set_status(App *app, const char *message)
+{
+    if (!app || !message) return;
+    (void)snprintf(app->status, sizeof(app->status), "%s", message);
+}
+
+static void start_match(App *app)
+{
+    uint64_t seed = rng_splitmix64(app->base_seed + app->match_counter++);
+    event_queue_clear(&app->events);
+    animation_reset(&app->animation);
+    sim_begin_match(&app->sim, seed, &app->events);
+    app->mode = GAME_PLAYING;
+    (void)snprintf(app->status, sizeof(app->status), "Puzzle started (seed %016llx)",
+                   (unsigned long long)seed);
+    LOG_GAME("match started; seed=%016llx", (unsigned long long)seed);
+}
+
+void app_init(App *app, uint64_t base_seed)
+{
+    if (!app) return;
+    memset(app, 0, sizeof(*app));
+    app->mode = GAME_TITLE;
+    app->base_seed = base_seed;
+    event_queue_clear(&app->events);
+    animation_reset(&app->animation);
+    set_status(app, "Press Enter or Space to start");
+}
+
+void app_shutdown(App *app)
+{
+    if (!app) return;
+    sim_shutdown(&app->sim);
+    animation_reset(&app->animation);
+}
+/**
+ * @brief Updates the application state for one frame.
+ *
+ * Processes game input, manages game mode transitions, updates tile
+ * animations, and forwards valid directional input to the simulation.
+ *
+ * - Starts a new match from GAME_TITLE or GAME_OVER.
+ * - Pauses and resumes the game.
+ * - Updates active animations using the clamped frame time.
+ * - Prevents new moves while a tile animation is active.
+ * - Transitions to GAME_OVER when the puzzle is solved.
+ * - Processes directional moves through the simulation.
+ * - Handles frozen tile unlocking and starts animations for successful slides.
+ *
+ * @param app        Pointer to the application state.
+ * @param input      Pointer to the input state for the current frame.
+ * @param frame_time Elapsed frame time in seconds.
+ *
+ * @return void
+ *
+ * @note Does nothing if app or input is NULL.
+ */
+void app_frame(App *app, const GameInput *input, float frame_time)
+{
+    if (input->quit) {
+      app->quit_requested = true;
+      return;
+    }
+
+    Direction direction;
+    MoveResult move = {0};
+
+    if (!app || !input) return;
+
+    if ((app->mode == GAME_TITLE || app->mode == GAME_OVER) && input->start) {
+        start_match(app);
+        return;
+    }
+
+    if (app->mode == GAME_PLAYING && input->pause) {
+        app->mode = GAME_PAUSED;
+        set_status(app, "Paused");
+        return;
+    }
+
+    if (app->mode == GAME_PAUSED) {
+        if (input->pause) {
+            app->mode = GAME_PLAYING;
+            set_status(app, "Resumed");
+        }
+        return;
+    }
+
+    if (app->mode != GAME_PLAYING) return;
+
+    if (frame_time < 0.0f) frame_time = 0.0f;
+    if (frame_time > MAX_FRAME_TIME) frame_time = MAX_FRAME_TIME;
+    animation_update(&app->animation, frame_time);
+
+    /* Simulation moves immediately; the app serializes visual transitions. */
+    if (app->animation.active) return;
+
+    if (app->sim.match_over) {
+        app->mode = GAME_OVER;
+        set_status(app, "Puzzle solved");
+        LOG_GAME("match completed in %u moves", app->sim.move_count);
+        return;
+    }
+
+    direction = input_direction(input);
+    if (direction == DIR_NONE) return;
+
+    if (!sim_move(&app->sim, direction, &move, &app->events)) {
+        return;
+    }
+
+    if (move.kind == MOVE_KIND_UNLOCKED) {
+        (void)snprintf(app->status, sizeof(app->status),
+                       "Tile %u thawed; move it again", (unsigned)move.tile_value);
+        LOG_SIMULATION("tile=%u type=%s unlocked",
+                       (unsigned)move.tile_value,
+                       tile_type_name(app->sim.tile_type[move.tile_value]));
+        return;
+    }
+
+    if (move.kind == MOVE_KIND_SLID) {
+        animation_start(&app->animation, &move, TILE_ANIMATION_DURATION);
+        (void)snprintf(app->status, sizeof(app->status), "Moved tile %u",
+                       (unsigned)move.tile_value);
+        LOG_SIMULATION("tile=%u type=%s from=%u to=%u moves=%u",
+                       (unsigned)move.tile_value,
+                       tile_type_name(app->sim.tile_type[move.tile_value]),
+                       (unsigned)move.from_index,
+                       (unsigned)move.to_index,
+                       app->sim.move_count);
+    }
+}
+
+AppView app_view(const App *app)
+{
+    AppView view = {0};
+    if (!app) return view;
+
+    view.mode      = app->mode;
+    view.sim       = &app->sim;
+    view.animation = &app->animation;
+    view.status    = app->status;
+    return view;
+}
+
+===== src/.DS_Store =====
+   Bud1                                                                      u z z l e -                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          @      €                                        @      €                                          @      €                                          @                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  1 5 - p u z z l e - d i s c r e t e . z i pIlocblob        .ÿÿÿÿÿÿ      a n i m a t i o n . cIlocblob        žÿÿÿÿÿÿ      a n i m a t i o n . hIlocblob     ‹   žÿÿÿÿÿÿ      a p p . cIlocblob      A   .ÿÿÿÿÿÿ      a p p . hIlocblob      ¯   .ÿÿÿÿÿÿ      b a s i c _ 1 5 - d i s c r e t e . t x tIlocblob       ÿÿÿÿÿÿ      b a s i c _ 1 5 - u p d a t e d . t x tIlocblob        .ÿÿÿÿÿÿ     	 c o n f i g . h ~Ilocblob     ‹   .ÿÿÿÿÿÿ      d e b u g . cIlocblob     ù   .ÿÿÿÿÿÿ      d e b u g . hIlocblob     g   .ÿÿÿÿÿÿ      e v e n t s . cIlocblob     Õ   .ÿÿÿÿÿÿ      e v e n t s . hIlocblob      A   žÿÿÿÿÿÿ      g a m e _ t y p e s . hIlocblob      ¯   žÿÿÿÿÿÿ      i n p u t . c ~Ilocblob     ù   žÿÿÿÿÿÿ      i n p u t . hIlocblob     g   žÿÿÿÿÿÿ      i n p u t _ s o u r c e . cIlocblob        žÿÿÿÿÿÿ      i n p u t _ s o u r c e . hIlocblob     ‹   žÿÿÿÿÿÿ      l o g . cIlocblob     Õ   žÿÿÿÿÿÿ      l o g . hIlocblob      A  ÿÿÿÿÿÿ      m a i n . c ~Ilocblob      ¯  ÿÿÿÿÿÿ      r e n d e r . cIlocblob     ‹  ÿÿÿÿÿÿ      r e n d e r . hIlocblob     ù  ÿÿÿÿÿÿ      r e n d e r _ t y p e s . hIlocblob       ÿÿÿÿÿÿ      r n g . cIlocblob     g  ÿÿÿÿÿÿ      r n g . hIlocblob     Õ  ÿÿÿÿÿÿ      s i m _ t y p e s . h ~Ilocblob      A  ~ÿÿÿÿÿÿ      s i m u l a t i o n . cIlocblob      ¯  ~ÿÿÿÿÿÿ      s i m u l a t i o n . hIlocblob       ~ÿÿÿÿÿÿ                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  E                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         DSDB                                 `          €                                        @      €                                          @      €                                          @       locblob     Õ  ÿÿÿÿÿÿ      s i m _ t y p e s . h ~Ilocblob      A  ~ÿÿÿÿÿÿ      s i m u l a t i o n . cIlocblob      ¯  ~ÿÿÿÿÿÿ      s i m u l a t i o n . hIlocblob       ~ÿÿÿÿÿÿ                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      
+===== src/game_assets.h =====
+#ifndef GAME_ASSETS_H
+#define GAME_ASSETS_H
+
+#include "raylib.h"
+
+typedef struct {
+  Texture2D player;
+  Texture2D grass;
+  Texture2D rock;
+} GameAssets;
+
+#endif
+
+===== src/main.c =====
+#include "app.h"
+#include "game_assets.h"
+#include "config.h"
+#include "debug.h"
+#include "input.h"
+#include "log.h"
+#include "raylib.h"
+#include "render.h"
+
+#include <time.h>
+
+int main(void)
+{
+  App app;
+  DebugState debug;
+  GameAssets assets = {0};
+
+  InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "15-Puzzle - Discrete Logic");
+
+// NOTE: Textures MUST be loaded after Window initialization (OpenGL context is required)
+  assets.player   = LoadTexture("resources/player.png");
+  assets.grass    = LoadTexture("resources/grass.png");
+  assets.rock     = LoadTexture("resources/rock.png");
+
+
+  SetExitKey(KEY_NULL);
+  SetTargetFPS(TARGET_FPS);
+
+  log_init();
+  log_enable(PUZZLE_LOG_GAME);
+  log_enable(PUZZLE_LOG_SIMULATION);
+  debug_init(&debug);
+  app_init(&app, (uint64_t)time(NULL));
+
+  while (!WindowShouldClose() && !app.quit_requested) {
+      GameInput input = {0};
+      float frame_time = GetFrameTime();
+      AppView view;
+
+      input_sample(&input);
+
+      if (input.debug_toggle) debug.enabled = !debug.enabled;
+
+      app_frame(&app, &input, frame_time);
+      view = app_view(&app);
+
+      debug_update(&debug, frame_time);
+
+      BeginDrawing();
+          render_frame(&view,&assets);
+          debug_draw(&debug, &view, &app.events);
+      EndDrawing();
+  }
+  UnloadTexture(assets.player);
+  UnloadTexture(assets.grass);
+  UnloadTexture(assets.rock);
+  app_shutdown(&app);
+  CloseWindow();
+  return 0;
+}
+
+===== src/input.h =====
+#ifndef INPUT_H
+#define INPUT_H
+
+#include "game_types.h"
+
+void input_sample(GameInput *input);
+
+#endif
+
+===== src/debug.c =====
+#include "debug.h"
+#include "raylib.h"
+
+void debug_init(DebugState *debug)
+{
+    if (!debug) return;
+    debug->enabled = false;
+    debug->fps = 0.0f;
+    debug->frame_time = 0.0f;
+}
+
+void debug_update(DebugState *debug, float raw_frame_time)
+{
+    if (!debug || !debug->enabled) return;
+    debug->frame_time = raw_frame_time;
+    if (raw_frame_time > 0.0f) debug->fps = 1.0f / raw_frame_time;
+}
+
+void debug_draw(const DebugState *debug, const AppView *view, const EventQueue *events)
+{
+    SimEvent latest;
+    if (!debug || !debug->enabled) return;
+
+    DrawRectangle(10, 10, 270, 124, Fade(BLACK, 0.86f));
+    DrawRectangleLines(10, 10, 270, 124, GRAY);
+    DrawText(TextFormat("FPS: %.1f", debug->fps), 20, 18, 17, GREEN);
+    DrawText(TextFormat("Frame: %.2f ms", debug->frame_time * 1000.0f), 20, 39, 15, RAYWHITE);
+
+    if (view && view->sim) {
+        DrawText(TextFormat("Moves: %u", view->sim->move_count), 20, 59, 15, YELLOW);
+        DrawText(TextFormat("Seed: %016llx", (unsigned long long)view->sim->seed), 20, 79, 12, LIGHTGRAY);
+    }
+    if (event_queue_recent(events, 0, &latest))
+        DrawText(TextFormat("Event: %s", event_type_name(latest.type)), 20, 101, 13, SKYBLUE);
+}
+
+===== src/input.c =====
+#include "input.h"
+#include "raylib.h"
+
+void input_sample(GameInput *input)
+{
+    if (!input) return;
+    input->up    = IsKeyPressed(KEY_UP)    || IsKeyPressed(KEY_W);
+    input->down  = IsKeyPressed(KEY_DOWN)  || IsKeyPressed(KEY_S);
+    input->left  = IsKeyPressed(KEY_LEFT)  || IsKeyPressed(KEY_A);
+    input->right = IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D);
+    input->start = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE);
+    input->pause = IsKeyPressed(KEY_P)     || IsKeyPressed(KEY_ESCAPE);
+    input->quit  = IsKeyPressed(KEY_Q);
+    input->debug_toggle = IsKeyPressed(KEY_F3);
+}
+
+===== src/rng.h =====
+#ifndef RNG_H
+#define RNG_H
+#include <stdint.h>
+typedef struct { uint64_t state; } Rng;
+void rng_seed(Rng *rng, uint64_t seed, uint64_t stream);
+uint64_t rng_next_u64(Rng *rng);
+uint32_t rng_range(Rng *rng, uint32_t min, uint32_t max);
+uint64_t rng_splitmix64(uint64_t x);
+#endif
+
+===== src/animation.c =====
+#include "animation.h"
+
+#include <string.h>
+
+void animation_reset(TileAnimation *animation)
+{
+    if (animation) memset(animation, 0, sizeof(*animation));
+}
+
+void animation_start(TileAnimation *animation, const MoveResult *move, float duration)
+{
+    if (!animation || !move) return;
+    animation->active     = true;
+    animation->tile_value = move->tile_value;
+    animation->from_index = move->from_index;
+    animation->to_index   = move->to_index;
+    animation->elapsed    = 0.0f;
+    animation->duration   = duration > 0.0f ? duration : 0.001f;
+}
+
+void animation_update(TileAnimation *animation, float frame_time)
+{
+    if (!animation || !animation->active || frame_time <= 0.0f) return;
+    animation->elapsed += frame_time;
+
+    if (animation->elapsed >= animation->duration) {
+        animation->elapsed = animation->duration;
+        animation->active = false;
+    }
+}
+
+float animation_progress(const TileAnimation *animation)
+{
+    float t;
+    if(!animation || !animation->active || (animation->duration <= 0.0f)) return 1.0f;
+
+    t = animation->elapsed / animation->duration;
+
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+
+    /* Smoothstep easing: zero velocity at both ends of the visual transition. */
+    return t * t * (3.0f - 2.0f * t);
+}
+
+===== src/game_types.h =====
+#ifndef GAME_TYPES_H
+#define GAME_TYPES_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef enum {
+    GAME_TITLE = 0,
+    GAME_PLAYING,
+    GAME_PAUSED,
+    GAME_OVER
+} GameMode;
+
+typedef enum {
+    DIR_NONE = 0,
+    DIR_UP,
+    DIR_DOWN,
+    DIR_LEFT,
+    DIR_RIGHT
+} Direction;
+
+typedef struct {
+    bool up;
+    bool down;
+    bool left;
+    bool right;
+    bool start;
+    bool pause;
+    bool quit;
+    bool debug_toggle;
+} GameInput;
+
+#endif
+

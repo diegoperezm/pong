@@ -89,7 +89,6 @@ const char *event_type_name(EventType type)
     switch (type) {
         case EVT_MATCH_STARTED: return "MATCH_START";
         case EVT_TILE_SLID:     return "TILE_SLID";
-        case EVT_TILE_UNLOCKED: return "TILE_UNLOCKED";
         case EVT_MATCH_ENDED:   return "MATCH_END";
         default:                return "NONE";
     }

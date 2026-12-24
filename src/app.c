@@ -53,39 +53,18 @@ void app_shutdown(App *app)
     sim_shutdown(&app->sim);
     animation_reset(&app->animation);
 }
-/**
- * @brief Updates the application state for one frame.
- *
- * Processes game input, manages game mode transitions, updates tile
- * animations, and forwards valid directional input to the simulation.
- *
- * - Starts a new match from GAME_TITLE or GAME_OVER.
- * - Pauses and resumes the game.
- * - Updates active animations using the clamped frame time.
- * - Prevents new moves while a tile animation is active.
- * - Transitions to GAME_OVER when the puzzle is solved.
- * - Processes directional moves through the simulation.
- * - Handles frozen tile unlocking and starts animations for successful slides.
- *
- * @param app        Pointer to the application state.
- * @param input      Pointer to the input state for the current frame.
- * @param frame_time Elapsed frame time in seconds.
- *
- * @return void
- *
- * @note Does nothing if app or input is NULL.
- */
+
 void app_frame(App *app, const GameInput *input, float frame_time)
 {
-    if (input->quit) {
-      app->quit_requested = true;
-      return;
-    }
-
     Direction direction;
     MoveResult move = {0};
 
     if (!app || !input) return;
+
+    if (input->quit) {
+        app->quit_requested = true;
+        return;
+    }
 
     if ((app->mode == GAME_TITLE || app->mode == GAME_OVER) && input->start) {
         start_match(app);
@@ -110,9 +89,10 @@ void app_frame(App *app, const GameInput *input, float frame_time)
 
     if (frame_time < 0.0f) frame_time = 0.0f;
     if (frame_time > MAX_FRAME_TIME) frame_time = MAX_FRAME_TIME;
+
+    sim_update_effects(&app->sim, frame_time);
     animation_update(&app->animation, frame_time);
 
-    /* Simulation moves immediately; the app serializes visual transitions. */
     if (app->animation.active) return;
 
     if (app->sim.match_over) {
@@ -129,22 +109,13 @@ void app_frame(App *app, const GameInput *input, float frame_time)
         return;
     }
 
-    if (move.kind == MOVE_KIND_UNLOCKED) {
-        (void)snprintf(app->status, sizeof(app->status),
-                       "Tile %u thawed; move it again", (unsigned)move.tile_value);
-        LOG_SIMULATION("tile=%u type=%s unlocked",
-                       (unsigned)move.tile_value,
-                       tile_type_name(app->sim.tile_type[move.tile_value]));
-        return;
-    }
-
     if (move.kind == MOVE_KIND_SLID) {
         animation_start(&app->animation, &move, TILE_ANIMATION_DURATION);
         (void)snprintf(app->status, sizeof(app->status), "Moved tile %u",
                        (unsigned)move.tile_value);
         LOG_SIMULATION("tile=%u type=%s from=%u to=%u moves=%u",
                        (unsigned)move.tile_value,
-                       tile_type_name(app->sim.tile_type[move.tile_value]),
+                       tile_type_name(app->sim.tiles[move.tile_value].type),
                        (unsigned)move.from_index,
                        (unsigned)move.to_index,
                        app->sim.move_count);
@@ -156,9 +127,9 @@ AppView app_view(const App *app)
     AppView view = {0};
     if (!app) return view;
 
-    view.mode      = app->mode;
-    view.sim       = &app->sim;
+    view.mode = app->mode;
+    view.sim = &app->sim;
     view.animation = &app->animation;
-    view.status    = app->status;
+    view.status = app->status;
     return view;
 }

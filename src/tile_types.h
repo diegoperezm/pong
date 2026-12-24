@@ -3,21 +3,27 @@
 
 #include <stdint.h>
 
-/* Store the type code in one byte rather than relying on enum storage size. */
+/* Base identity of a tile. Effects are stored separately. */
 typedef uint8_t TileType;
 enum {
-    TILE_EMPTY = 0,
-    TILE_NORMAL,
-    TILE_FROZEN,
-    TILE_MAGNETIC
+    TILE_PLAYER = 0,
+    TILE_GRASS,
+    TILE_ROCK,
+    TILE_TYPE_COUNT
 };
 
-/* Mutable per-tile flags. Index these arrays by tile value, never board cell. */
-#define TILE_FLAG_UNLOCKED ((uint8_t)0x01u)
+typedef enum {
+    EFFECT_NONE     = 0u,
+    EFFECT_FROZEN   = 1u << 0,
+    EFFECT_MAGNETIC = 1u << 1
+} TileEffects;
 
-/* Special tile identities for the default 4x4 puzzle. */
-#define FROZEN_TILE_VALUE  5u
-#define MAGNETIC_TILE_VALUE 8u
+typedef struct {
+    TileType type;
+    unsigned int effects;
+    float frozen_remaining;
+    float magnetic_remaining;
+} Tile;
 
 const char *tile_type_name(TileType type);
 
